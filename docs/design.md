@@ -155,7 +155,9 @@ button repeats the amount, such as "儲存支出 −NT$ 180".
   · 12/6 更新"; the rate is a quiet text button that opens a manual rate field, and the
   save button shows the converted ledger amount. Rows add the original amount to their
   meta line ("飲食 · 12:31 · ¥1,200").
-- After a save the form resets to an expense and stays open for the next entry.
+- After a save the form resets to an expense and stays open for the next entry. The
+  budget line briefly becomes "✓ 已記下 飲食 −180 [復原]" instead of a toast, so nothing
+  covers the keypad. Typing the next amount, or eight seconds, clears it.
 
 ### 今天 (today)
 
@@ -201,6 +203,21 @@ budget effect. Tab completes a category from its prefix. The same box offers act
 (switch to income, open the full form, confirm recurring items), destinations, and
 earlier transactions with the same title. `web/src/lib/quickEntry.ts` parses the input;
 the last number-like token is the amount, so `7-11 85` keeps "7-11" as the title.
+
+## Notifications
+
+A toast is one small ink pill: `--sim-toast-bg` with `--sim-toast-fg` text, the inverse of
+the page in both themes, and an accent `--sim-toast-accent` action such as 復原.
+
+- One at a time. A new toast replaces the one showing; toasts never stack.
+- Phones show it at the top, centred, because the bottom of the screen is where the next
+  entry, the keypad, and the tabs are. Desktop shows it in the bottom-right corner.
+- Only the pill takes taps; the page around it stays usable. Swipe it away, or wait
+  3.5 seconds (6 seconds when it offers an undo).
+- Neutral confirmations have no icon. Errors add an icon in `--sim-toast-over`.
+- Don't toast what the screen already shows. A save on the entry page is confirmed in
+  place; use a toast when the change happened somewhere the person can no longer see,
+  such as after a dialog closes.
 
 ## Motion
 

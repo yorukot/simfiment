@@ -41,6 +41,15 @@ type Props = {
   inline?: boolean;
 };
 
+/** What the entry page shows, in place of a toast, after a save on the page itself. */
+type SavedEntry = {
+  id: number;
+  kind: Kind;
+  amountMinor: number;
+  label: string;
+  undone: boolean;
+};
+
 function newRequestID() {
   return crypto.randomUUID
     ? crypto.randomUUID()
@@ -51,6 +60,7 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
   const amountRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
+  const savedRef = useRef<HTMLDivElement>(null);
   const submittingRef = useRef(false);
   const submittedAtRef = useRef<string | undefined>(undefined);
   // The live rate sent with the first attempt, so a retry sends the same body.
@@ -84,6 +94,23 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
   const [addingCategory, setAddingCategory] = useState(false);
   const [categoryName, setCategoryName] = useState("");
   const [requestId, setRequestId] = useState(newRequestID);
+  const [saved, setSaved] = useState<SavedEntry>();
+  // Starting the next amount retires the confirmation of the last one.
+  useEffect(() => {
+    if (amount) setSaved(undefined);
+  }, [amount]);
+  useEffect(() => {
+    if (!saved) return;
+    let timeout = 0;
+    const hide = () => {
+      // Never pull the undo button out from under keyboard focus.
+      if (savedRef.current?.contains(document.activeElement))
+        timeout = window.setTimeout(hide, 1500);
+      else setSaved(undefined);
+    };
+    timeout = window.setTimeout(hide, saved.undone ? 3000 : 8000);
+    return () => window.clearTimeout(timeout);
+  }, [saved]);
   // Capture only for an active, verified entry, and refresh for each new transaction.
   const locationCapture = useEntryLocation(open && locationEnabled, requestId);
   const categoriesQuery = useQuery({
@@ -172,6 +199,17 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
       }
       closeDialog(true);
       resetAfterSuccess();
+      if (inline) {
+        // The page stays open for the next entry, so confirm in place instead of covering it.
+        setSaved({
+          id: transaction.id,
+          kind: transaction.kind,
+          amountMinor: transaction.amountMinor,
+          label: transaction.title || transaction.category?.name || selectedCategory?.name || "",
+          undone: false,
+        });
+        return;
+      }
       showToast({
         message: messages.transactionEntry.recorded,
         actionLabel: messages.common.restore,
@@ -194,6 +232,15 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
         frozenRateRef.current = undefined;
       }
     },
+  });
+  const undoSaved = useMutation({
+    mutationFn: (id: number) => api.delete(`/api/v1/transactions/${id}`),
+    onSuccess: async (_, id) => {
+      await invalidateTransactionQueries(queryClient);
+      setSaved((current) => (current?.id === id ? { ...current, undone: true } : current));
+      amountRef.current?.focus();
+    },
+    onError: (error) => showToast({ message: errorMessage(error), tone: "error" }),
   });
   function closeDialog(force = false) {
     if (create.isPending && !force) return;
@@ -270,6 +317,7 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
       ? effectiveDateTime.slice(11, 16)
       : `${Number(effectiveDateTime.slice(5, 7))}/${Number(effectiveDateTime.slice(8, 10))} ${effectiveDateTime.slice(11, 16)}`;
   const selectedCategory = categoriesQuery.data?.find((category) => category.id === categoryId);
+  const showSaved = saved && !amount && !amountError;
   const saveLabel =
     kind === "expense"
       ? messages.transactionEntry.saveExpense
@@ -334,11 +382,37 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
               {entryMinor ? formatMinorBare(entryMinor, foreign.exponent, locale) : "—"}
             </output>
           ) : null}
+          <div ref={savedRef} aria-live="polite">
+            {showSaved ? (
+              <p className={styles.savedLine}>
+                {saved.undone ? (
+                  messages.transactionEntry.undone
+                ) : (
+                  <>
+                    <StrokeIcon name="check" size={16} className={styles.savedCheck} />
+                    <span>{messages.transactionEntry.savedLine(saved.label)}</span>
+                    <strong className={saved.kind === "income" ? styles.incomeText : undefined}>
+                      {saved.kind === "income" ? "+" : "−"}
+                      {formatMinorBare(saved.amountMinor, settings.currencyExponent, locale)}
+                    </strong>
+                    <button
+                      type="button"
+                      className={styles.savedUndo}
+                      disabled={undoSaved.isPending}
+                      onClick={() => undoSaved.mutate(saved.id)}
+                    >
+                      {messages.common.restore}
+                    </button>
+                  </>
+                )}
+              </p>
+            ) : null}
+          </div>
           {amountError ? (
             <span id={`${amountId}-error`} className={styles.fieldError}>
               {amountError}
             </span>
-          ) : (
+          ) : showSaved ? null : (
             <>
               <RateLine
                 settings={settings}

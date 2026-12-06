@@ -26,11 +26,15 @@ async function expectAccessible(page: Page) {
 
 async function dismissNotifications(page: Page) {
   const notifications = page.getByRole("dialog", { name: "通知" });
+  // A toast can time out while we reach for it; either way it ends up gone.
   while ((await notifications.count()) > 0) {
-    const count = await notifications.count();
-    await notifications.first().locator("button").last().click();
-    await expect(notifications).toHaveCount(count - 1);
+    await notifications
+      .first()
+      .getByRole("button", { name: "關閉通知" })
+      .click({ timeout: 2000 })
+      .catch(() => undefined);
   }
+  await expect(notifications).toHaveCount(0);
 }
 
 async function openEntry(page: Page) {

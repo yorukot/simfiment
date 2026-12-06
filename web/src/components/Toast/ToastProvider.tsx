@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useMemo, type ReactNode } from 
 import { Toast } from "@base-ui/react/toast";
 import { Icon } from "../ui";
 import { useI18n } from "../../i18n";
+import { useMediaQuery } from "../../lib/useMediaQuery";
 import styles from "./ToastProvider.module.css";
 
 type ToastInput = {
@@ -15,9 +16,12 @@ type ToastData = Pick<ToastInput, "actionLabel" | "onAction">;
 type ToastContextValue = { showToast: (toast: ToastInput) => void };
 const ToastContext = createContext<ToastContextValue | undefined>(undefined);
 
+/** A plain confirmation only needs a glance; an undo needs time to reach. */
+export const toastTimeout = { plain: 3500, action: 6000 } as const;
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   return (
-    <Toast.Provider timeout={6500} limit={3}>
+    <Toast.Provider timeout={toastTimeout.plain} limit={1}>
       <ToastBridge>{children}</ToastBridge>
       <Toast.Portal>
         <Toast.Viewport className={styles.viewport}>
@@ -30,15 +34,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 function ToastBridge({ children }: { children: ReactNode }) {
   const manager = Toast.useToastManager();
+  const { add, close } = manager;
   const showToast = useCallback(
     (input: ToastInput) => {
-      manager.add({
+      // One notice at a time: the newest replaces whatever is showing instead of stacking.
+      close();
+      add({
         description: input.message,
         type: input.tone ?? "neutral",
+        timeout: input.actionLabel ? toastTimeout.action : toastTimeout.plain,
         data: { actionLabel: input.actionLabel, onAction: input.onAction } satisfies ToastData,
       });
     },
-    [manager],
+    [add, close],
   );
   const value = useMemo(() => ({ showToast }), [showToast]);
   return <ToastContext.Provider value={value}>{children}</ToastContext.Provider>;
@@ -47,21 +55,22 @@ function ToastBridge({ children }: { children: ReactNode }) {
 function ToastList() {
   const { messages } = useI18n();
   const manager = Toast.useToastManager<ToastData>();
+  // Phones show the notice at the top, so it is swiped up or sideways.
+  const desktop = useMediaQuery("(min-width: 900px)");
   return manager.toasts.map((toast) => (
     <Toast.Root
       key={toast.id}
       toast={toast}
       className={styles.toast}
-      swipeDirection={["down", "right"]}
+      swipeDirection={desktop ? ["right", "down"] : ["up", "left", "right"]}
       aria-label={messages.toast.notification}
     >
       <Toast.Content className={styles.content}>
-        <span className={styles.toneIcon} aria-hidden="true">
-          <Icon
-            name={toast.type === "error" ? "error" : toast.type === "success" ? "check" : "info"}
-            size={20}
-          />
-        </span>
+        {toast.type === "error" || toast.type === "success" ? (
+          <span className={styles.toneIcon} aria-hidden="true">
+            <Icon name={toast.type === "error" ? "error" : "check"} size={18} />
+          </span>
+        ) : null}
         <Toast.Description className={styles.description} />
         {toast.data?.actionLabel ? (
           <button
@@ -77,7 +86,7 @@ function ToastList() {
           </button>
         ) : null}
         <Toast.Close className={styles.close} aria-label={messages.toast.closeNotification}>
-          <Icon name="close" size={20} />
+          <Icon name="close" size={18} />
         </Toast.Close>
       </Toast.Content>
     </Toast.Root>

@@ -64,6 +64,12 @@
   --sim-mark-1: #0c2c55;
   --sim-mark-2: #296374;
 
+  /* Toast: an ink pill, inverse of the page. */
+  --sim-toast-bg: #0c2c55;
+  --sim-toast-fg: #f7f7ee;
+  --sim-toast-accent: #bfd6d4;
+  --sim-toast-over: #e89a6c;
+
   /* Material roles used by the shared primitives, mapped onto the palette. */
   --md-sys-color-background: var(--sim-bg);
   --md-sys-color-on-background: var(--sim-text);
@@ -209,6 +215,11 @@
 
   --sim-mark-1: #ededce;
   --sim-mark-2: #629fad;
+
+  --sim-toast-bg: #ededce;
+  --sim-toast-fg: #0c2c55;
+  --sim-toast-accent: #296374;
+  --sim-toast-over: #a8471e;
 
   --md-sys-color-on-error: #0c2c55;
 }

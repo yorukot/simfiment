@@ -1015,6 +1015,61 @@ a.heatCell:active {
   text-decoration-color: var(--sim-outline);
   text-underline-offset: 3px;
 }
+/* The entry page confirms a save here, in the budget line's place, instead of a toast. */
+.savedLine {
+  display: flex;
+  min-height: 30px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  margin: 8px 0 -4px;
+  gap: 2px 8px;
+  color: var(--sim-text-2);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  animation: revealIn var(--motion-medium) var(--ease-out) both;
+}
+.savedLine strong {
+  color: var(--sim-text);
+  font-weight: 600;
+}
+.savedLine strong.incomeText {
+  color: var(--sim-income);
+}
+.savedCheck {
+  flex: none;
+  color: var(--sim-income);
+}
+.savedUndo {
+  position: relative;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--sim-fill);
+  color: var(--sim-text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+/* Keep the touch target at 44px without making the pill tall. */
+.savedUndo::after {
+  position: absolute;
+  inset: -7px -2px;
+  content: "";
+}
+.savedUndo:hover {
+  background: var(--sim-fill-hover);
+}
+.savedUndo:active {
+  transform: scale(0.96);
+}
+.savedUndo:disabled {
+  opacity: 0.6;
+}
 .currencyPill {
   display: inline-flex;
   flex: none;

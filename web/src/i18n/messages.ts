@@ -264,6 +264,8 @@ const zhTW = {
   },
   transactionEntry: {
     recorded: "交易已記錄。",
+    savedLine: (label: string) => `已記下 ${label}`,
+    undone: "已取消剛才那筆。",
     title: "記錄交易",
     description: "金額與分類即可完成，其他資料都可稍後補上。",
     newCategory: "＋ 新分類",
@@ -804,6 +806,8 @@ const en: Messages = {
   },
   transactionEntry: {
     recorded: "Transaction recorded.",
+    savedLine: (label: string) => `Recorded ${label}`,
+    undone: "Removed the entry you just recorded.",
     title: "Record transaction",
     description: "Amount and category are enough; everything else can be added later.",
     newCategory: "+ New category",

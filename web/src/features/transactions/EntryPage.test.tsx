@@ -110,6 +110,43 @@ describe("quick entry", () => {
     expect(bodies[0]?.amountMinor).toBe(180);
   });
 
+  it("confirms a save in place instead of a toast, and can undo it", async () => {
+    const requests: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/categories")) return Response.json({ data: [category] });
+        if (url.includes("/budgets?"))
+          return Response.json({ data: { month: "2026-09", currencyCode: "TWD", items: [] } });
+        requests.push(`${init?.method ?? "GET"} ${url}`);
+        if (url === "/api/v1/transactions") {
+          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          return Response.json({ data: { ...body, id: 7, locationStatus: "none" } });
+        }
+        if (url === "/api/v1/transactions/7" && init?.method === "DELETE")
+          return new Response(null, { status: 204 });
+        if (url.startsWith("/api/v1/transactions")) return Response.json({ data: [] });
+        throw new Error(url);
+      }),
+    );
+    renderEntry();
+    const amount = screen.getByRole("textbox", { name: /金額/ });
+    fireEvent.change(amount, { target: { value: "180" } });
+    fireEvent.click(await screen.findByRole("button", { name: "飲食" }));
+    fireEvent.click(screen.getByRole("button", { name: "儲存支出" }));
+    expect(await screen.findByText("已記下 飲食")).toBeVisible();
+    expect(screen.getByText("−180")).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "通知" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "復原" }));
+    expect(await screen.findByText("已取消剛才那筆。")).toBeVisible();
+    expect(requests).toContain("DELETE /api/v1/transactions/7");
+
+    fireEvent.change(screen.getByRole("textbox", { name: /金額/ }), { target: { value: "5" } });
+    expect(screen.queryByText("已取消剛才那筆。")).toBeNull();
+  });
+
   it("does not enable saving or acquire a location before session verification", () => {
     const capture = vi.fn();
     Object.defineProperty(navigator, "geolocation", {

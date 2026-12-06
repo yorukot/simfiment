@@ -1,86 +1,134 @@
+/*
+ * A notice is one small ink pill, the inverse of the page. A new notice replaces the
+ * last one, and only the pill itself takes pointer events, so the page around it
+ * stays usable. Phones show it at the top, because the bottom of the screen is where
+ * the next entry, the keypad and the tabs are; desktop shows it in the bottom-right
+ * corner. The entry page confirms its own saves in place instead.
+ */
 .viewport {
   position: fixed;
   z-index: 130;
-  right: 16px;
-  bottom: max(16px, env(safe-area-inset-bottom));
-  display: flex;
-  width: min(calc(100% - 32px), 420px);
-  flex-direction: column-reverse;
-  gap: 8px;
+  top: calc(env(safe-area-inset-top) + 8px);
+  right: 12px;
+  left: 12px;
+  display: grid;
+  align-items: start;
+  justify-items: center;
   outline: 0;
+  pointer-events: none;
 }
 .toast {
-  --offset-y: calc(var(--toast-offset-y) + (var(--toast-index) * 8px));
-  z-index: calc(1000 - var(--toast-index));
-  width: 100%;
-  border-radius: var(--md-sys-shape-corner-medium);
-  background: var(--md-sys-color-inverse-surface, #303033);
-  color: var(--md-sys-color-inverse-on-surface, #f2f0f4);
-  box-shadow: var(--md-sys-elevation-3);
-  transform: translateY(var(--toast-swipe-movement-y)) translateX(var(--toast-swipe-movement-x));
+  z-index: calc(100 - var(--toast-index));
+  max-width: 420px;
+  grid-area: 1 / 1;
+  border-radius: 22px;
+  background: var(--sim-toast-bg);
+  box-shadow: 0 8px 28px rgba(3, 10, 22, 0.26);
+  color: var(--sim-toast-fg);
+  pointer-events: auto;
+  transform: translate(var(--toast-swipe-movement-x), var(--toast-swipe-movement-y));
   transition:
-    opacity var(--md-sys-motion-duration-medium),
-    transform var(--md-sys-motion-duration-medium) var(--md-sys-motion-easing-standard);
+    opacity var(--motion-medium) var(--ease-out),
+    transform var(--motion-medium) var(--ease-out);
+}
+.toast[data-swiping] {
+  transition: none;
 }
 .toast[data-starting-style] {
   opacity: 0;
-  transform: translateY(20px) scale(0.96);
+  transform: translateY(-14px) scale(0.96);
 }
 .toast[data-ending-style] {
-  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
 }
-.toast[data-swipe-direction="right"][data-ending-style] {
-  transform: translateX(120%);
+.toast[data-ending-style][data-swipe-direction="up"] {
+  transform: translateY(calc(var(--toast-swipe-movement-y) - 48px));
+}
+.toast[data-ending-style][data-swipe-direction="down"] {
+  transform: translateY(calc(var(--toast-swipe-movement-y) + 48px));
+}
+.toast[data-ending-style][data-swipe-direction="left"] {
+  transform: translateX(calc(var(--toast-swipe-movement-x) - 60%));
+}
+.toast[data-ending-style][data-swipe-direction="right"] {
+  transform: translateX(calc(var(--toast-swipe-movement-x) + 60%));
 }
 .content {
   display: flex;
-  min-height: 56px;
+  min-height: 44px;
   align-items: center;
-  gap: 10px;
-  padding: 8px 8px 8px 16px;
+  padding-left: 16px;
 }
 .toneIcon {
   display: grid;
-  flex: 0 0 auto;
+  flex: none;
+  margin-right: 8px;
   place-items: center;
-  color: var(--sim-signal);
+  color: var(--sim-toast-accent);
+}
+.toast[data-type="error"] .toneIcon {
+  color: var(--sim-toast-over);
 }
 .description {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
   margin: 0;
+  padding: 11px 6px 11px 0;
   font-size: 0.875rem;
-  line-height: 1.45;
+  font-weight: 500;
+  line-height: 1.4;
 }
 .action,
 .close {
-  min-height: 40px;
+  min-height: 44px;
+  flex: none;
   border: 0;
-  border-radius: var(--md-sys-shape-corner-full);
+  border-radius: 22px;
   background: transparent;
   color: inherit;
+  font: inherit;
+  transition: background-color var(--motion-fast) var(--ease-out);
 }
 .action {
-  padding: 8px 10px;
-  color: var(--md-sys-color-tertiary-container);
-  font-weight: 700;
+  padding: 0 12px;
+  color: var(--sim-toast-accent);
+  font-size: 0.875rem;
+  font-weight: 650;
 }
 .close {
   display: grid;
-  width: 40px;
-  flex: 0 0 auto;
+  width: 42px;
+  margin-left: 2px;
   place-items: center;
+  opacity: 0.72;
 }
 .action:hover,
 .close:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--sim-toast-fg) 10%, transparent);
+}
+.close:hover {
+  opacity: 1;
+}
+.action:focus-visible,
+.close:focus-visible {
+  outline: 2px solid var(--sim-toast-accent);
+  outline-offset: -4px;
 }
 
-@media (max-width: 599px) {
+@media (min-width: 900px) {
   .viewport {
-    right: 12px;
-    bottom: calc(92px + env(safe-area-inset-bottom));
-    left: 12px;
-    width: auto;
+    top: auto;
+    right: 24px;
+    bottom: 24px;
+    left: auto;
+    align-items: end;
+    justify-items: end;
+  }
+  .toast[data-starting-style] {
+    transform: translateY(14px) scale(0.96);
+  }
+  .toast[data-ending-style] {
+    transform: translateY(8px) scale(0.98);
   }
 }
