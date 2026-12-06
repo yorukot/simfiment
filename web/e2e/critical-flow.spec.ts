@@ -516,4 +516,44 @@ test("fresh-install finance workflow", async ({ page }) => {
   expect(saveBounds!.y + saveBounds!.height).toBeLessThan(navigationBounds!.y);
   await expectAccessible(page);
   await page.screenshot({ path: "test-results/quick-entry.png", fullPage: true });
+
+  // Travel mode: rates come from the server, stubbed here so the flow never calls the provider.
+  await page.route("**/api/v1/exchange-rates?*", (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          from: "USD",
+          to: "JPY",
+          rate: "150.5",
+          asOf: new Date().toISOString(),
+          fetchedAt: new Date().toISOString(),
+          stale: false,
+          provider: "ExchangeRate-API",
+        },
+      },
+    }),
+  );
+  await page.goto("/settings");
+  await expect(page.getByRole("button", { name: "旅行幣別" })).toContainText("USD");
+  await page.getByRole("switch", { name: /開啟出國模式/ }).click();
+  await expect(page.getByRole("switch", { name: /開啟出國模式/ })).toBeChecked();
+  await expect(page.getByText(/目前匯率：1 USD = 150\.5 JPY/)).toBeVisible();
+  await expectAccessible(page);
+  await page.goto("/entry");
+  await expect(page.getByRole("button", { name: /幣別：.*USD/ })).toBeVisible();
+  await page.getByRole("textbox", { name: /金額/ }).fill("12.5");
+  await expect(page.getByText(/≈ [¥￥]1,881/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /調整匯率/ })).toHaveText("1 USD = 150.5 JPY");
+  await page.getByRole("button", { name: "飲食", exact: true }).click();
+  await fillTitle(page, "E2E 旅行午餐");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "儲存支出" }).click();
+  await expect(page.getByRole("textbox", { name: /金額/ })).toHaveValue("");
+  await page.getByRole("link", { name: "今天", exact: true }).click();
+  await expect(page.getByRole("link", { name: /E2E 旅行午餐.*US\$12\.50.*−1,881$/ })).toBeVisible();
+  await page.getByRole("link", { name: /E2E 旅行午餐/ }).click();
+  await expect(page.getByText(/1 USD = 150\.5 JPY · 即時/)).toBeVisible();
+  await page.goto("/settings");
+  await page.getByRole("switch", { name: /開啟出國模式/ }).click();
+  await expect(page.getByRole("switch", { name: /開啟出國模式/ })).not.toBeChecked();
 });

@@ -1,7 +1,14 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorMessage } from "../../api/client";
-import type { Category, EntryLocation, Kind, Settings, Transaction } from "../../api/types";
+import type {
+  Category,
+  EntryLocation,
+  ForeignAmountInput,
+  Kind,
+  Settings,
+  Transaction,
+} from "../../api/types";
 import { useToast } from "../../components/Toast/ToastProvider";
 import {
   AdaptiveModal,
@@ -15,11 +22,14 @@ import {
 import { dateTimeInputInTimezone, todayInTimezone, zonedLocalToISO } from "../../lib/date";
 import { cssVars } from "../../lib/cssVars";
 import { evaluateAmount, isExpression, normalizeAmountInput } from "../../lib/expression";
+import { convertMinor } from "../../lib/exchange";
 import { currencySymbol, formatMinorBare } from "../../lib/money";
 import { keypadQuery, useMediaQuery } from "../../lib/useMediaQuery";
 import { useI18n } from "../../i18n";
 import styles from "../../styles/ui.module.css";
 import { BudgetLine } from "../budgets/BudgetBalance";
+import { CurrencyPill, RateField, RateLine } from "../exchangeRates/ForeignAmountFields";
+import { useForeignAmount } from "../exchangeRates/useForeignAmount";
 import { SettlementFields } from "../settlements/SettlementFields";
 import { AmountKeypad } from "./AmountKeypad";
 import { useEntryLocation } from "./useEntryLocation";
@@ -43,6 +53,10 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
   const chipsRef = useRef<HTMLDivElement>(null);
   const submittingRef = useRef(false);
   const submittedAtRef = useRef<string | undefined>(undefined);
+  // The live rate sent with the first attempt, so a retry sends the same body.
+  const frozenRateRef = useRef<
+    Pick<ForeignAmountInput, "currencyCode" | "rate" | "rateAsOf"> | undefined
+  >(undefined);
   const amountId = useId();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
@@ -50,6 +64,11 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
   const showKeypad = useMediaQuery(keypadQuery);
   const [kind, setKind] = useState<Kind>("expense");
   const [amount, setAmount] = useState("");
+  const defaultCurrency = settings.travelCurrencyCode || settings.currencyCode;
+  const [currency, setCurrency] = useState(defaultCurrency);
+  const [rateOpen, setRateOpen] = useState(false);
+  const foreign = useForeignAmount(settings, currency);
+  useEffect(() => setCurrency(defaultCurrency), [defaultCurrency]);
   const [categoryId, setCategoryId] = useState<number>();
   const [settlementEnabled, setSettlementEnabled] = useState(false);
   const [counterparty, setCounterparty] = useState("");
@@ -106,10 +125,22 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
         dateEdited ? occurredAt : dateTimeInputInTimezone(new Date(), settings.timezone),
         settings.timezone,
       );
+      const entryAmount = evaluateAmount(amount, foreign.exponent) ?? 0;
+      let foreignAmount = entryAmount ? foreign.payload(entryAmount) : undefined;
+      if (foreignAmount?.rateSource === "live") {
+        const frozen = frozenRateRef.current;
+        if (frozen?.currencyCode === foreignAmount.currencyCode)
+          foreignAmount = { ...foreignAmount, rate: frozen.rate, rateAsOf: frozen.rateAsOf };
+        else frozenRateRef.current = foreignAmount;
+      }
+      const ledgerAmount = foreignAmount
+        ? convertMinor(entryAmount, foreign.exponent, foreignAmount.rate, settings.currencyExponent)
+        : entryAmount;
       return api.post<Record<string, unknown>, Transaction>("/api/v1/transactions", {
         clientRequestId: requestId,
         kind,
-        amountMinor: evaluateAmount(amount, settings.currencyExponent) ?? 0,
+        amountMinor: ledgerAmount ?? 0,
+        ...(foreignAmount ? { foreign: foreignAmount } : {}),
         categoryId,
         title,
         occurredAt: submittedAtRef.current,
@@ -158,8 +189,10 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
         error.status >= 400 &&
         error.status < 500 &&
         error.status !== 409
-      )
+      ) {
         submittedAtRef.current = undefined;
+        frozenRateRef.current = undefined;
+      }
     },
   });
   function closeDialog(force = false) {
@@ -168,6 +201,10 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
   }
   function resetAfterSuccess() {
     submittedAtRef.current = undefined;
+    frozenRateRef.current = undefined;
+    setCurrency(defaultCurrency);
+    setRateOpen(false);
+    foreign.resetRate();
     submittingRef.current = false;
     setKind("expense");
     setAmount("");
@@ -188,22 +225,34 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!open || submittingRef.current) return;
-    if (!create.isPending && evaluateAmount(amount, settings.currencyExponent) && categoryId) {
+    if (!create.isPending && amountMinor && categoryId) {
       submittingRef.current = true;
       create.mutate();
     }
   }
   const fields = create.error instanceof ApiError ? create.error.fields : {};
-  const amountMinor = evaluateAmount(amount, settings.currencyExponent);
+  // The typed amount is in the entry currency; amountMinor is what the ledger records.
+  const entryMinor = evaluateAmount(amount, foreign.exponent);
+  const amountMinor = foreign.toLedgerMinor(entryMinor);
   const expression = isExpression(amount);
   const localAmountError =
-    amount.trim() && amountMinor === undefined && !/[+−×÷]\s*$/.test(amount)
+    amount.trim() && entryMinor === undefined && !/[+−×÷]\s*$/.test(amount)
       ? expression
         ? messages.entry.expressionInvalid
-        : messages.common.invalidAmountForCurrency(settings.currencyCode, settings.currencyExponent)
-      : undefined;
-  const amountError = fields.amountMinor || localAmountError;
+        : messages.common.invalidAmountForCurrency(currency, foreign.exponent)
+      : entryMinor !== undefined && foreign.rateValid && amountMinor === undefined
+        ? messages.travel.outOfRange
+        : undefined;
+  const amountError =
+    fields.amountMinor ||
+    fields["foreign.amountMinor"] ||
+    fields["foreign.currencyCode"] ||
+    localAmountError;
+  const rateFieldOpen =
+    foreign.isForeign &&
+    (rateOpen || Boolean(fields["foreign.rate"]) || (!foreign.rate && !foreign.live.loading));
   const symbol = currencySymbol(locale, settings.currencyCode);
+  const entrySymbol = currencySymbol(locale, currency);
   const statusText = !locationEnabled
     ? messages.transactionEntry.locationOff
     : locationCapture.status === "finding"
@@ -253,11 +302,16 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
           <div
             className={`${styles.amountDisplay} ${expression ? styles.amountDisplayExpression : ""}`}
           >
-            {!expression ? (
-              <span className={styles.amountSymbol} aria-hidden="true">
-                {symbol}
-              </span>
-            ) : null}
+            <CurrencyPill
+              settings={settings}
+              currency={currency}
+              onCurrencyChange={(code) => {
+                setCurrency(code);
+                setRateOpen(false);
+              }}
+              foreign={foreign}
+              disabled={!open}
+            />
             <input
               key={requestId}
               id={amountId}
@@ -266,9 +320,7 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
               style={cssVars({ "--chars": Math.max(1, amount.length) })}
               value={amount}
               onChange={(event) => setAmount(normalizeAmountInput(event.target.value))}
-              inputMode={
-                showKeypad ? "none" : settings.currencyExponent > 0 ? "decimal" : "numeric"
-              }
+              inputMode={showKeypad ? "none" : foreign.exponent > 0 ? "decimal" : "numeric"}
               autoComplete="off"
               placeholder="0"
               aria-invalid={amountError ? true : undefined}
@@ -278,8 +330,8 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
           </div>
           {expression ? (
             <output className={styles.amountResult} htmlFor={amountId} aria-live="polite">
-              <span className={styles.amountSymbol}>{symbol}</span>
-              {amountMinor ? formatMinorBare(amountMinor, settings.currencyExponent, locale) : "—"}
+              <span className={styles.amountSymbol}>{entrySymbol}</span>
+              {entryMinor ? formatMinorBare(entryMinor, foreign.exponent, locale) : "—"}
             </output>
           ) : null}
           {amountError ? (
@@ -287,16 +339,34 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
               {amountError}
             </span>
           ) : (
-            <BudgetLine
-              settings={settings}
-              kind={kind}
-              amountMinor={amountMinor}
-              categoryId={categoryId}
-              categoryName={selectedCategory?.name}
-              enabled={open}
-            />
+            <>
+              <RateLine
+                settings={settings}
+                currency={currency}
+                foreign={foreign}
+                ledgerMinor={amountMinor}
+                rateOpen={rateFieldOpen}
+                onToggleRate={() => setRateOpen((value) => !value)}
+              />
+              <BudgetLine
+                settings={settings}
+                kind={kind}
+                amountMinor={amountMinor}
+                categoryId={categoryId}
+                categoryName={selectedCategory?.name}
+                enabled={open}
+              />
+            </>
           )}
         </div>
+        {rateFieldOpen ? (
+          <RateField
+            settings={settings}
+            currency={currency}
+            foreign={foreign}
+            error={fields["foreign.rate"]}
+          />
+        ) : null}
         <fieldset className={styles.choiceFieldset}>
           <legend className={styles.srOnly}>{messages.common.category}</legend>
           <div className={styles.categoryChips} ref={chipsRef}>
@@ -452,7 +522,7 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
           <AmountKeypad
             value={amount}
             onChange={(next) => setAmount(next)}
-            fractionDigits={settings.currencyExponent}
+            fractionDigits={foreign.exponent}
           />
         ) : null}
         <Button

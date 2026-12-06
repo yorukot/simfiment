@@ -8,6 +8,8 @@ export type Settings = {
   locale: string;
   theme: "system" | "light" | "dark";
   automaticLocationEnabled: boolean;
+  /** Default entry currency while travelling; empty or missing means off. */
+  travelCurrencyCode?: string;
 };
 
 export type CurrencyDefinition = {
@@ -52,8 +54,34 @@ export type EntryLocation = {
 
 export type LocationStatus = "none" | "pending" | "attached" | "failed" | "skipped";
 
+export type RateSource = "live" | "manual";
+
+/** The original amount of a transaction entered in another currency, with its locked rate. */
+export type ForeignAmount = {
+  amountMinor: number;
+  currencyCode: string;
+  exponent: number;
+  /** One unit of currencyCode in the ledger currency, as a decimal string. */
+  rate: string;
+  rateSource: RateSource;
+  rateAsOf?: string;
+};
+
+export type ForeignAmountInput = Omit<ForeignAmount, "exponent">;
+
+export type ExchangeRate = {
+  from: string;
+  to: string;
+  rate: string;
+  asOf: string;
+  fetchedAt: string;
+  stale: boolean;
+  provider: string;
+};
+
 export type Transaction = {
   settlement?: Settlement;
+  foreign?: ForeignAmount;
   id: number;
   clientRequestId?: string;
   kind: Kind;

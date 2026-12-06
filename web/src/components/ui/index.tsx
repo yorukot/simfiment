@@ -211,6 +211,74 @@ export type SelectOption = { value: string; label: string };
 
 export type SearchSelectOption = SelectOption & { keywords?: string };
 
+function SearchSelectPopup({
+  label,
+  value,
+  options,
+  searchLabel,
+  searchPlaceholder,
+  emptyText,
+  onSelect,
+}: {
+  label: string;
+  value: string;
+  options: SearchSelectOption[];
+  searchLabel: string;
+  searchPlaceholder: string;
+  emptyText: string;
+  onSelect: (value: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const normalizedQuery = query.toLocaleLowerCase().trim();
+  const filtered = options.filter((option) =>
+    `${option.label} ${option.value} ${option.keywords ?? ""}`
+      .toLocaleLowerCase()
+      .includes(normalizedQuery),
+  );
+  return (
+    <Popover.Portal>
+      <Popover.Positioner className={styles.selectPositioner} sideOffset={8} align="start">
+        <Popover.Popup
+          className={styles.searchSelectPopup}
+          role="dialog"
+          aria-label={label}
+          initialFocus={inputRef}
+        >
+          <input
+            ref={inputRef}
+            className={styles.searchSelectInput}
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label={searchLabel}
+            placeholder={searchPlaceholder}
+          />
+          <div className={styles.searchSelectList} role="listbox" aria-label={label}>
+            {filtered.length ? (
+              filtered.map((option) => (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={option.value === value}
+                  className={styles.searchSelectItem}
+                  key={option.value}
+                  onClick={() => onSelect(option.value)}
+                >
+                  <span>{option.label}</span>
+                  {option.value === value ? <Icon name="check" size={18} /> : null}
+                </button>
+              ))
+            ) : (
+              <p className={styles.searchSelectEmpty}>{emptyText}</p>
+            )}
+          </div>
+        </Popover.Popup>
+      </Popover.Positioner>
+    </Popover.Portal>
+  );
+}
+
 export function SearchSelectField({
   label,
   value,
@@ -237,74 +305,32 @@ export function SearchSelectField({
   required?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
   const selected = options.find((option) => option.value === value);
-  const normalizedQuery = query.toLocaleLowerCase().trim();
-  const filtered = options.filter((option) =>
-    `${option.label} ${option.value} ${option.keywords ?? ""}`
-      .toLocaleLowerCase()
-      .includes(normalizedQuery),
-  );
   return (
     <Field.Root className={styles.field} invalid={Boolean(error)} disabled={disabled}>
       <Field.Label className={styles.fieldLabel} nativeLabel={false}>
         {label}
         {required ? <span className={styles.required}> *</span> : null}
       </Field.Label>
-      <Popover.Root
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) setQuery("");
-        }}
-      >
+      <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger className={styles.selectTrigger} aria-label={label} disabled={disabled}>
           <span className={styles.selectValue}>{selected?.label}</span>
           <Icon name="chevronDown" size={20} />
         </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Positioner className={styles.selectPositioner} sideOffset={8} align="start">
-            <Popover.Popup
-              className={styles.searchSelectPopup}
-              role="dialog"
-              aria-label={label}
-              initialFocus={inputRef}
-            >
-              <input
-                ref={inputRef}
-                className={styles.searchSelectInput}
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                aria-label={searchLabel}
-                placeholder={searchPlaceholder}
-              />
-              <div className={styles.searchSelectList} role="listbox" aria-label={label}>
-                {filtered.length ? (
-                  filtered.map((option) => (
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={option.value === value}
-                      className={styles.searchSelectItem}
-                      key={option.value}
-                      onClick={() => {
-                        onValueChange(option.value);
-                        setOpen(false);
-                      }}
-                    >
-                      <span>{option.label}</span>
-                      {option.value === value ? <Icon name="check" size={18} /> : null}
-                    </button>
-                  ))
-                ) : (
-                  <p className={styles.searchSelectEmpty}>{emptyText}</p>
-                )}
-              </div>
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
+        {open ? (
+          <SearchSelectPopup
+            label={label}
+            value={value}
+            options={options}
+            searchLabel={searchLabel}
+            searchPlaceholder={searchPlaceholder}
+            emptyText={emptyText}
+            onSelect={(next) => {
+              onValueChange(next);
+              setOpen(false);
+            }}
+          />
+        ) : null}
       </Popover.Root>
       {error ? (
         <Field.Error className={styles.fieldError}>{error}</Field.Error>
@@ -312,6 +338,54 @@ export function SearchSelectField({
         <Field.Description className={styles.supporting}>{supportingText}</Field.Description>
       ) : null}
     </Field.Root>
+  );
+}
+
+/** A searchable picker opened from a custom trigger, such as the currency pill on the entry form. */
+export function SearchSelectButton({
+  label,
+  value,
+  onValueChange,
+  options,
+  searchLabel,
+  searchPlaceholder,
+  emptyText,
+  className,
+  disabled,
+  children,
+}: {
+  label: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  options: SearchSelectOption[];
+  searchLabel: string;
+  searchPlaceholder: string;
+  emptyText: string;
+  className?: string;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger type="button" className={className} aria-label={label} disabled={disabled}>
+        {children}
+      </Popover.Trigger>
+      {open ? (
+        <SearchSelectPopup
+          label={label}
+          value={value}
+          options={options}
+          searchLabel={searchLabel}
+          searchPlaceholder={searchPlaceholder}
+          emptyText={emptyText}
+          onSelect={(next) => {
+            onValueChange(next);
+            setOpen(false);
+          }}
+        />
+      ) : null}
+    </Popover.Root>
   );
 }
 

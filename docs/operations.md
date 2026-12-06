@@ -46,3 +46,11 @@ SIMFIMENT_DEVELOPMENT=false
 ## Budget and settlement upgrade
 
 Migration `002_budgets_settlements.sql` adds monthly budget versions and transaction tracking fields. Existing transactions retain their amounts, dates and request fingerprints. The new data is included in full database backups; restoring a v1 backup upgrades it before replacement. Currency changes also reinterpret budget limits in the same transaction as existing financial data. No notification service, background worker or additional environment variables are required.
+
+## Exchange rates
+
+Foreign-currency entry fetches live rates from the server to `https://open.er-api.com/v6/latest/<CODE>`, so production needs outbound HTTPS to that host. Requests contain only an ISO currency code; no amounts, user data, or credentials leave the server. Rates are cached in memory until the provider's next daily update and are lost on restart. A failed refresh serves the previous rate and retries after 15 minutes; an outbound request times out after 5 seconds and holds the database read gate while it runs.
+
+Set `SIMFIMENT_EXCHANGE_RATE_URL=off` to disable live rates; users can still enter a rate by hand. The variable also accepts another ExchangeRate-API compatible base URL, to which the currency code is appended. The provider's terms require attribution, which the travel-mode settings card shows.
+
+Migration `003_travel_currency.sql` adds nullable foreign-amount columns to `transactions` and `travel_currency_code` to `app_settings`. Existing rows, amounts, and request fingerprints are unchanged, and restoring an older backup upgrades it first.

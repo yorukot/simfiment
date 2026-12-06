@@ -103,9 +103,10 @@ func (s *Store) GetSettings(ctx context.Context) (domain.Settings, error) {
 	var initialized sql.NullInt64
 	var automatic int
 	err := s.q.QueryRowContext(ctx, `SELECT initialized_at, currency_code, currency_exponent,
-		timezone, locale, theme, automatic_location_enabled
+		timezone, locale, theme, automatic_location_enabled, travel_currency_code
 		FROM app_settings WHERE id = 1`).Scan(
-		&initialized, &out.CurrencyCode, &out.CurrencyExponent, &out.Timezone, &out.Locale, &out.Theme, &automatic)
+		&initialized, &out.CurrencyCode, &out.CurrencyExponent, &out.Timezone, &out.Locale, &out.Theme, &automatic,
+		&out.TravelCurrencyCode)
 	if err != nil {
 		return out, fmt.Errorf("get settings: %w", err)
 	}
@@ -118,11 +119,12 @@ func (s *Store) GetSettings(ctx context.Context) (domain.Settings, error) {
 }
 
 // UpdateSettings updates mutable installation preferences.
-func (s *Store) UpdateSettings(ctx context.Context, theme string, automatic bool, timezone, locale,
-	currencyCode string, currencyExponent int, now time.Time) error {
+func (s *Store) UpdateSettings(ctx context.Context, settings domain.Settings, now time.Time) error {
 	_, err := s.q.ExecContext(ctx, `UPDATE app_settings SET theme = ?, automatic_location_enabled = ?,
-		timezone = ?, locale = ?, currency_code = ?, currency_exponent = ?, updated_at = ? WHERE id = 1`,
-		theme, boolInt(automatic), timezone, locale, currencyCode, currencyExponent, now.UTC().UnixMilli())
+		timezone = ?, locale = ?, currency_code = ?, currency_exponent = ?, travel_currency_code = ?,
+		updated_at = ? WHERE id = 1`,
+		settings.Theme, boolInt(settings.AutomaticLocationEnable), settings.Timezone, settings.Locale,
+		settings.CurrencyCode, settings.CurrencyExponent, settings.TravelCurrencyCode, now.UTC().UnixMilli())
 	if err != nil {
 		return fmt.Errorf("update settings: %w", err)
 	}
@@ -192,6 +194,14 @@ func (s *Store) RewriteCurrency(ctx context.Context, code string, oldExponent, n
 		if _, err := s.q.ExecContext(ctx, query, args...); err != nil {
 			return fmt.Errorf("rewrite %s currency: %w", item.table, err)
 		}
+	}
+	// A foreign amount in the new installation currency is no longer foreign.
+	// Other locked rates are major-unit ratios, so they stay valid under the
+	// same reinterpretation applied to amount_minor above.
+	if _, err := s.q.ExecContext(ctx, `UPDATE transactions SET foreign_amount_minor = NULL,
+		foreign_currency_code = NULL, exchange_rate = NULL, exchange_rate_source = NULL,
+		exchange_rate_as_of = NULL WHERE foreign_currency_code = ?`, code); err != nil {
+		return fmt.Errorf("clear same-currency foreign amounts: %w", err)
 	}
 	return nil
 }

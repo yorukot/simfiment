@@ -39,6 +39,9 @@ type TransactionInput struct {
 	Title           string           `json:"title"`
 	LocationIntent  string           `json:"locationIntent"`
 	Location        *LocationInput   `json:"location,omitempty"`
+	// Foreign, when present, makes the server derive AmountMinor from the
+	// foreign amount and its locked rate.
+	Foreign *ForeignAmountInput `json:"foreign,omitempty"`
 }
 
 // TransactionUpdate contains editable values; every field is required for a replacement-style patch.
@@ -49,6 +52,9 @@ type TransactionUpdate struct {
 	CategoryID  int64            `json:"categoryId"`
 	Title       string           `json:"title"`
 	OccurredAt  time.Time        `json:"occurredAt"`
+	// Foreign is omitted to keep the stored foreign amount and locked rate,
+	// {"currencyCode":""} to clear it, or a value to replace it.
+	Foreign *ForeignAmountInput `json:"foreign,omitempty"`
 }
 
 // TransactionFilters contains supported list filters.
@@ -75,8 +81,14 @@ func (s *Service) CreateTransaction(ctx context.Context, input TransactionInput)
 	if err != nil {
 		return domain.Transaction{}, internal("load transaction settings", err)
 	}
+	foreignFields := map[string]string{}
+	foreign, converted := normalizeForeign(input.Foreign, settings, s.clock.Now(), foreignFields)
+	if foreign != nil {
+		input.AmountMinor = converted
+	}
 	title, fields := validateTransactionBase(input.ClientRequestID, input.Kind, input.AmountMinor,
 		input.CategoryID, input.Title, input.OccurredAt, s.clock.Now(), true)
+	mergeForeignFields(fields, foreignFields)
 	input.Settlement = normalizeSettlement(input.Settlement, false, fields)
 	if input.LocationIntent != "none" && input.LocationIntent != "capture" && input.LocationIntent != "skip" {
 		fields["locationIntent"] = "位置意圖必須是 none、capture 或 skip。"
@@ -104,13 +116,21 @@ func (s *Service) CreateTransaction(ctx context.Context, input TransactionInput)
 		Location                                *normalizedLocation
 	}{input.Kind, title, input.OccurredAt.UTC().Format(time.RFC3339Nano), input.LocationIntent,
 		input.AmountMinor, input.CategoryID, locationValue}
-	requestFingerprint := fingerprint(normalized)
+	// Optional parts are only added when present so older fingerprints stay stable.
+	var fingerprintValue any = normalized
 	if input.Settlement != nil {
-		requestFingerprint = fingerprint(struct {
+		fingerprintValue = struct {
 			Base       any
 			Settlement *SettlementInput
-		}{normalized, input.Settlement})
+		}{normalized, input.Settlement}
 	}
+	if foreign != nil {
+		fingerprintValue = struct {
+			Base    any
+			Foreign *domain.ForeignAmount
+		}{fingerprintValue, foreign}
+	}
+	requestFingerprint := fingerprint(fingerprintValue)
 	if validRequestID(input.ClientRequestID) {
 		existing, findErr := s.store.FindTransactionByRequestID(ctx, input.ClientRequestID)
 		if findErr == nil {
@@ -174,7 +194,7 @@ func (s *Service) CreateTransaction(ctx context.Context, input TransactionInput)
 			Kind: input.Kind, AmountMinor: input.AmountMinor, CurrencyCode: settings.CurrencyCode,
 			CategoryID: input.CategoryID, Title: title, OccurredAtUTC: input.OccurredAt,
 			OccurredLocalDate: localDate, OccurredTimezone: settings.Timezone,
-			Source: "manual", LocationStatus: status, Now: now,
+			Source: "manual", LocationStatus: status, Foreign: foreign, Now: now,
 		})
 		if err != nil {
 			return err
@@ -310,8 +330,28 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int64, input Transac
 	if existing.DeletedAt != nil {
 		return domain.Transaction{}, domain.NewError(http.StatusConflict, "transaction_deleted", "已刪除的交易無法編輯。")
 	}
+	settings, err := s.store.GetSettings(ctx)
+	if err != nil {
+		return domain.Transaction{}, internal("load transaction settings", err)
+	}
+	foreignFields := map[string]string{}
+	var foreign *domain.ForeignAmount
+	foreignChanged := input.Foreign != nil
+	if input.Foreign == nil {
+		// Keep the stored foreign amount and the rate locked in when it was entered.
+		if converted, ok := reconvertStoredForeign(existing.Foreign, settings); ok {
+			input.AmountMinor = converted
+		}
+	} else {
+		var converted int64
+		foreign, converted = normalizeForeign(input.Foreign, settings, s.clock.Now(), foreignFields)
+		if foreign != nil {
+			input.AmountMinor = converted
+		}
+	}
 	title, fields := validateTransactionBase("", input.Kind, input.AmountMinor, input.CategoryID,
 		input.Title, input.OccurredAt, s.clock.Now(), false)
+	mergeForeignFields(fields, foreignFields)
 	input.Settlement = normalizeSettlement(input.Settlement, true, fields)
 	categoryKindMismatch := false
 	_, categoryErr := s.validateActiveCategory(ctx, input.CategoryID, input.Kind)
@@ -332,16 +372,17 @@ func (s *Service) UpdateTransaction(ctx context.Context, id int64, input Transac
 		}
 		return domain.Transaction{}, domain.ValidationError(fields)
 	}
-	settings, err := s.store.GetSettings(ctx)
-	if err != nil {
-		return domain.Transaction{}, internal("load transaction settings", err)
-	}
 	zone, _ := time.LoadLocation(settings.Timezone)
 	if err := database.WithTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		st := store.New(tx)
 		if err := st.UpdateTransaction(ctx, id, input.Kind, input.AmountMinor, input.CategoryID,
 			title, input.OccurredAt, input.OccurredAt.In(zone).Format("2006-01-02"), settings.Timezone, s.clock.Now()); err != nil {
 			return err
+		}
+		if foreignChanged {
+			if err := st.SetForeignAmount(ctx, id, foreign, s.clock.Now()); err != nil {
+				return err
+			}
 		}
 		if input.Settlement != nil {
 			return st.SetSettlement(ctx, id, input.Settlement.Counterparty, input.Settlement.DueOn, s.clock.Now())
@@ -525,6 +566,18 @@ func validRequestID(value string) bool {
 		return false
 	}
 	return true
+}
+
+// mergeForeignFields reports foreign-amount errors in place of the derived
+// amountMinor error they would otherwise cause.
+func mergeForeignFields(fields, foreignFields map[string]string) {
+	if len(foreignFields) == 0 {
+		return
+	}
+	delete(fields, "amountMinor")
+	for field, message := range foreignFields {
+		fields[field] = message
+	}
 }
 
 func fingerprint(value any) string {

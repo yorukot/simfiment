@@ -139,7 +139,7 @@ The following decisions are confirmed for the MVP.
 
 ## 3.1 Installation-level assumptions
 
-The application supports one configurable currency per installation. Setup and Settings use the server-owned supported-currency catalog; individual transactions cannot override it.
+The application supports one configurable currency per installation. Setup and Settings use the server-owned supported-currency catalog. A transaction may be entered in another supported currency; it is converted into the installation currency once, at save time, with the rate locked in (see `docs/adr/0009-travel-currency.md`).
 
 Default values:
 
@@ -212,7 +212,7 @@ The MVP must not attempt to implement:
 - Invoice generation
 - Investment tracking
 - Asset valuation
-- Currency conversion
+- Multi-currency balances or re-converting history at current rates
 - Location history maps
 - Automatic place-name lookup
 - CSV import or export
@@ -2869,7 +2869,7 @@ Document this clearly in the UI.
 Currency behavior is fixed as follows:
 
 - Setup and Settings accept only a code returned by `GET /api/v1/meta`; the server derives the exponent.
-- A later change requires an explicit confirmation dialog and never applies an exchange rate.
+- A later change requires an explicit confirmation dialog and never applies an exchange rate. Locked foreign-entry rates are kept as major-unit ratios; foreign data in the new installation currency is cleared.
 - The major-unit number is preserved. Increasing the exponent multiplies stored minor units; decreasing it truncates extra digits without rounding.
 - Transactions, soft-deleted rows, recurring rules, and occurrence snapshots are rewritten atomically with their currency codes.
 - The entire change is rejected if any amount would truncate to zero or exceed the maximum.
@@ -4556,7 +4556,7 @@ Do not implement these unless a later approved milestone adds them:
 - Savings goals
 - Assets
 - Investments
-- Currency conversion
+- Multi-currency accounts and balances
 
 ## Collaboration
 

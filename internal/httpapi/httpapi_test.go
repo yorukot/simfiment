@@ -28,9 +28,17 @@ type testEnvelope struct {
 
 func newTestHandler(t *testing.T) (http.Handler, platform.Config, service.SessionResult, func()) {
 	t.Helper()
+	return newTestHandlerWith(t, nil)
+}
+
+func newTestHandlerWith(t *testing.T, configure func(*platform.Config)) (http.Handler, platform.Config, service.SessionResult, func()) {
+	t.Helper()
 	dir := t.TempDir()
 	cfg := platform.Config{DataDir: dir, BaseURL: "http://example.test", SessionDays: 30,
 		Argon2MemoryKiB: 19_456, Argon2Iterations: 2, Argon2Parallelism: 1}
+	if configure != nil {
+		configure(&cfg)
+	}
 	db, err := database.Open(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)

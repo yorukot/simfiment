@@ -22,7 +22,12 @@ type Config struct {
 	Argon2Iterations  uint32
 	Argon2Parallelism uint8
 	Development       bool
+	// ExchangeRateURL is the provider endpoint for live exchange rates; empty disables live rates.
+	ExchangeRateURL string
 }
+
+// DefaultExchangeRateURL is the open-access ExchangeRate-API endpoint.
+const DefaultExchangeRateURL = "https://open.er-api.com/v6/latest/"
 
 // LoadConfig reads supported environment variables and applies safe defaults.
 func LoadConfig() (Config, error) {
@@ -41,6 +46,13 @@ func LoadConfig() (Config, error) {
 		Argon2Iterations:  uint32(envInt("SIMFIMENT_ARGON2_ITERATIONS", 2)),
 		Argon2Parallelism: uint8(envInt("SIMFIMENT_ARGON2_PARALLELISM", 1)),
 		Development:       envBool("SIMFIMENT_DEVELOPMENT", true),
+		ExchangeRateURL:   env("SIMFIMENT_EXCHANGE_RATE_URL", DefaultExchangeRateURL),
+	}
+	if strings.EqualFold(cfg.ExchangeRateURL, "off") {
+		cfg.ExchangeRateURL = ""
+	} else if rateURL, err := url.Parse(cfg.ExchangeRateURL); err != nil ||
+		(rateURL.Scheme != "http" && rateURL.Scheme != "https") || rateURL.Host == "" || rateURL.User != nil {
+		return Config{}, errors.New("SIMFIMENT_EXCHANGE_RATE_URL must be an HTTP(S) URL or off")
 	}
 	if cfg.SessionDays < 1 || cfg.SessionDays > 365 {
 		return Config{}, errors.New("SIMFIMENT_SESSION_DAYS must be between 1 and 365")

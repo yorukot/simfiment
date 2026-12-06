@@ -12,6 +12,7 @@ import (
 
 	"simfiment/internal/database"
 	"simfiment/internal/domain"
+	"simfiment/internal/exchangerate"
 	"simfiment/internal/i18n"
 	"simfiment/internal/platform"
 	"simfiment/internal/store"
@@ -25,6 +26,7 @@ type Service struct {
 	cfg            platform.Config
 	passwordParams passwordParameters
 	limiter        *loginLimiter
+	rates          *exchangerate.Cache
 }
 
 // New creates the application service layer.
@@ -36,7 +38,16 @@ func New(db *sql.DB, cfg platform.Config, clock platform.Clock) *Service {
 			parallelism: cfg.Argon2Parallelism, saltLength: 16, keyLength: 32,
 		},
 		limiter: newLoginLimiter(clock),
+		rates:   newRateCache(cfg.ExchangeRateURL, clock),
 	}
+}
+
+// newRateCache returns nil when live exchange rates are disabled.
+func newRateCache(url string, clock platform.Clock) *exchangerate.Cache {
+	if url == "" {
+		return nil
+	}
+	return exchangerate.NewCache(exchangerate.NewClient(url), clock)
 }
 
 // SetupInput contains one-time initialization choices.

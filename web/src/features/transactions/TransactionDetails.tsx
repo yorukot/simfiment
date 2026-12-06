@@ -16,11 +16,23 @@ import {
   TextField,
 } from "../../components/ui";
 import { dateTimeInputInTimezone, zonedLocalToISO } from "../../lib/date";
-import { currencySymbol, majorToMinor, minorToMajorInput, moneyInputBounds } from "../../lib/money";
+import {
+  currencySymbol,
+  formatMoneyMinor,
+  majorToMinor,
+  minorToMajorInput,
+  moneyInputBounds,
+} from "../../lib/money";
 import { useI18n } from "../../i18n";
 import { PageHeader } from "../../components/PageHeader";
 import styles from "../../styles/ui.module.css";
 import { SettlementFields } from "../settlements/SettlementFields";
+import {
+  CurrencySelectField,
+  RateField,
+  formatRateDate,
+} from "../exchangeRates/ForeignAmountFields";
+import { useForeignAmount } from "../exchangeRates/useForeignAmount";
 import { OpenStreetMapLocation } from "./OpenStreetMapLocation";
 import { invalidateTransactionQueries } from "./TransactionEntry";
 
@@ -39,6 +51,9 @@ export function TransactionDetails({ settings }: { settings: Settings }) {
   const [editing, setEditing] = useState(false);
   const [kind, setKind] = useState<Kind>("expense");
   const [amount, setAmount] = useState("");
+  const [currency, setCurrency] = useState(settings.currencyCode);
+  const foreign = useForeignAmount(settings, currency);
+  const { keepStoredRate } = foreign;
   const [categoryId, setCategoryId] = useState<number>();
   const [settlementEnabled, setSettlementEnabled] = useState(false);
   const [counterparty, setCounterparty] = useState("");
@@ -54,19 +69,33 @@ export function TransactionDetails({ settings }: { settings: Settings }) {
   useEffect(() => {
     if (!transaction.data) return;
     setKind(transaction.data.kind);
-    setAmount(minorToMajorInput(transaction.data.amountMinor, settings.currencyExponent));
+    const stored = transaction.data.foreign;
+    if (stored) {
+      // Editing keeps the rate locked in when the transaction was entered.
+      setCurrency(stored.currencyCode);
+      setAmount(minorToMajorInput(stored.amountMinor, stored.exponent));
+      keepStoredRate(stored);
+    } else {
+      setCurrency(settings.currencyCode);
+      setAmount(minorToMajorInput(transaction.data.amountMinor, settings.currencyExponent));
+    }
     setCategoryId(transaction.data.category.id);
     setTitle(transaction.data.title);
     setSettlementEnabled(Boolean(transaction.data.settlement));
     setCounterparty(transaction.data.settlement?.counterparty ?? "");
     setDueOn(transaction.data.settlement?.dueOn ?? "");
     setOccurredAt(dateTimeInputInTimezone(new Date(transaction.data.occurredAt), timezone));
-  }, [settings.currencyExponent, timezone, transaction.data]);
+    // keepStoredRate only sets state; re-run when the loaded transaction changes.
+  }, [settings.currencyCode, settings.currencyExponent, timezone, transaction.data]);
+  const entryMinor = majorToMinor(amount, foreign.exponent);
+  const amountMinor = foreign.toLedgerMinor(entryMinor);
   const edit = useMutation({
     mutationFn: () =>
       api.patch(`/api/v1/transactions/${id}`, {
         kind,
-        amountMinor: majorToMinor(amount, settings.currencyExponent) ?? 0,
+        amountMinor: amountMinor ?? 0,
+        // Always explicit: a foreign amount with its rate, or an empty code to clear it.
+        foreign: (entryMinor && foreign.payload(entryMinor)) || { currencyCode: "" },
         categoryId,
         title,
         occurredAt: zonedLocalToISO(occurredAt, timezone),
@@ -190,8 +219,8 @@ export function TransactionDetails({ settings }: { settings: Settings }) {
   if (transaction.isError)
     return <ErrorState error={transaction.error} onRetry={() => void transaction.refetch()} />;
   const item = transaction.data;
-  const amountMinor = majorToMinor(amount, settings.currencyExponent);
-  const amountBounds = moneyInputBounds(settings.currencyExponent);
+  const amountBounds = moneyInputBounds(foreign.exponent);
+  const editFields = edit.error instanceof ApiError ? edit.error.fields : {};
   const occurred = new Intl.DateTimeFormat(locale, {
     dateStyle: "long",
     timeStyle: "short",
@@ -244,26 +273,51 @@ export function TransactionDetails({ settings }: { settings: Settings }) {
                 { value: "income", label: messages.common.income },
               ]}
             />
+            <CurrencySelectField
+              settings={settings}
+              currency={currency}
+              onCurrencyChange={setCurrency}
+              foreign={foreign}
+            />
             <NumericField
               label={messages.common.amount}
               value={amount}
               onValueChange={setAmount}
-              prefix={currencySymbol(locale, settings.currencyCode)}
+              prefix={currencySymbol(locale, currency)}
               min={amountBounds.min}
               max={amountBounds.max}
               step={amountBounds.step}
-              fractionDigits={settings.currencyExponent}
+              fractionDigits={foreign.exponent}
               required
-              error={
-                amount && amountMinor === undefined
-                  ? messages.common.invalidAmountForCurrency(
-                      settings.currencyCode,
-                      settings.currencyExponent,
-                    )
+              supportingText={
+                foreign.isForeign && amountMinor !== undefined
+                  ? `≈ ${formatMoneyMinor(amountMinor, settings.currencyCode, settings.currencyExponent, locale)}`
                   : undefined
+              }
+              error={
+                editFields.amountMinor ||
+                editFields["foreign.amountMinor"] ||
+                editFields["foreign.currencyCode"] ||
+                (amount && entryMinor === undefined
+                  ? messages.common.invalidAmountForCurrency(currency, foreign.exponent)
+                  : entryMinor !== undefined && foreign.rateValid && amountMinor === undefined
+                    ? messages.travel.outOfRange
+                    : undefined)
               }
               amount
             />
+            {foreign.isForeign ? (
+              foreign.rate === undefined && foreign.live.loading ? (
+                <p className={styles.rateLine}>{messages.travel.loading}</p>
+              ) : (
+                <RateField
+                  settings={settings}
+                  currency={currency}
+                  foreign={foreign}
+                  error={editFields["foreign.rate"]}
+                />
+              )
+            ) : null}
             <SelectField
               label={messages.common.category}
               value={categoryId ? String(categoryId) : ""}
@@ -293,7 +347,7 @@ export function TransactionDetails({ settings }: { settings: Settings }) {
               dueOn={dueOn}
               onDueOn={setDueOn}
               kind={kind}
-              errors={edit.error instanceof ApiError ? edit.error.fields : {}}
+              errors={editFields}
             />
             {edit.error ? <p className={styles.formError}>{errorMessage(edit.error)}</p> : null}
             <div className={styles.actions}>
@@ -322,6 +376,34 @@ export function TransactionDetails({ settings }: { settings: Settings }) {
                 kind={item.kind}
               />
             </dd>
+            {item.foreign && (
+              <>
+                <dt>{messages.travel.foreignAmount}</dt>
+                <dd>
+                  <MoneyText
+                    amount={item.foreign.amountMinor}
+                    currency={item.foreign.currencyCode}
+                    exponent={item.foreign.exponent}
+                    kind={item.kind}
+                  />
+                </dd>
+                <dt>{messages.travel.exchangeRate}</dt>
+                <dd>
+                  {messages.travel.rateEquation(
+                    item.foreign.currencyCode,
+                    item.foreign.rate,
+                    item.currencyCode,
+                  )}
+                  {" · "}
+                  {item.foreign.rateSource === "manual"
+                    ? messages.travel.manual
+                    : messages.travel.live}
+                  {item.foreign.rateAsOf
+                    ? ` · ${messages.travel.asOf(formatRateDate(item.foreign.rateAsOf, locale))}`
+                    : ""}
+                </dd>
+              </>
+            )}
             {item.settlement && (
               <>
                 <dt>{messages.settlement.counterparty}</dt>

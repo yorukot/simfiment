@@ -37,6 +37,7 @@ func New(svc *service.Service, db *sql.DB, cfg platform.Config, logger *slog.Log
 	mux.HandleFunc("POST /api/v1/sessions/revoke-others", a.protected(true, a.revokeOthers))
 	mux.HandleFunc("GET /api/v1/settings", a.protected(false, a.getSettings))
 	mux.HandleFunc("PATCH /api/v1/settings", a.protected(true, a.patchSettings))
+	mux.HandleFunc("GET /api/v1/exchange-rates", a.protected(false, a.getExchangeRate))
 	mux.HandleFunc("GET /api/v1/operations/status", a.protected(false, a.operationsStatus))
 	mux.HandleFunc("GET /api/v1/backups/download", a.protected(false, a.downloadBackup))
 	mux.HandleFunc("POST /api/v1/backups/restore", a.protectedRestore(a.restoreBackup))

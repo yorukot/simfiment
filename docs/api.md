@@ -11,6 +11,7 @@ API base path 為 `/api/v1`。成功 JSON 使用 `{ "data": ... }`，錯誤使�
 - `POST|GET|DELETE /api/v1/session`
 - `PUT /api/v1/password`
 - `GET|PATCH /api/v1/settings`
+- `GET /api/v1/exchange-rates?from=JPY`
 - `GET /api/v1/operations/status`
 - `GET /api/v1/backups/download`
 - `POST /api/v1/backups/restore`
@@ -47,3 +48,15 @@ API base path 為 `/api/v1`。成功 JSON 使用 `{ "data": ... }`，錯誤使�
 更新交易時省略 `settlement` 保留追蹤資料；傳入 `{ "counterparty": "" }` 明確移除追蹤。`POST /api/v1/transactions/{id}/complete`、`POST /api/v1/transactions/{id}/reopen` 完成或撤銷完成，操作具冪等性且不改金額、交易日期或刪除狀態。已刪除或未追蹤的交易回傳 `409 settlement_unavailable`。
 
 交易清單新增 `settlementStatus=pending|completed`，可搭配 `kind` 和既有游標分頁。CSV 尾端新增 `settlement_counterparty`、`settlement_due_on`、`settlement_status`、`settlement_completed_at`；完成的交易仍會匯出。
+
+## 外幣記帳與匯率
+
+`GET /api/v1/exchange-rates?from=JPY` 回傳 1 單位 `from` 幣別等於多少帳本幣別：`from`、`to`、`rate`（十進位字串）、`asOf`（提供者更新時間）、`fetchedAt`、`stale` 與 `provider`。伺服器向 open.er-api.com 查詢並快取在記憶體，到提供者的下一次更新前不會重抓；重新查詢失敗時回傳上一次結果並標示 `stale: true`。`from` 不在支援目錄或等於帳本幣別時回傳 `422`，停用或無法取得時回傳 `503 exchange_rate_unavailable`。
+
+交易建立與更新接受可選的 `foreign: { "amountMinor": 1200, "currencyCode": "JPY", "rate": "0.2105", "rateSource": "live", "rateAsOf": "2026-12-06T00:02:31Z" }`。`amountMinor` 使用外幣的最小單位；`rate` 必須大於零，最多 12 位小數；`rateSource` 為 `live` 或 `manual`。有 `foreign` 時，伺服器以 `外幣金額 × 匯率` 四捨五入計算交易的 `amountMinor`，並忽略請求中的 `amountMinor`。匯率在建立時鎖定，之後不再換算。
+
+更新交易時省略 `foreign` 保留原本的外幣金額與匯率，並以原匯率重算金額；傳入 `{ "currencyCode": "" }` 移除外幣資料並改用請求的 `amountMinor`；傳入完整物件則取代。回應的交易包含 `foreign`，另附外幣的小數位 `exponent`。
+
+設定新增 `travelCurrencyCode`，空字串代表關閉出國模式。它只決定記帳時的預設幣別，不能等於帳本幣別。變更帳本幣別時，與新幣別相同的旅行幣別與外幣資料會被清除，其他外幣資料保留原匯率。
+
+CSV 尾端新增 `foreign_amount`、`foreign_currency`、`exchange_rate`、`exchange_rate_source`。

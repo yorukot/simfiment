@@ -3,6 +3,7 @@ import type { Transaction } from "../../api/types";
 import { MoneyText } from "../../components/MoneyText";
 import { CategoryIcon, StrokeIcon } from "../../components/ui";
 import { useI18n } from "../../i18n";
+import { formatMoneyMinor } from "../../lib/money";
 import styles from "../../styles/ui.module.css";
 
 export function TransactionRow({
@@ -36,6 +37,14 @@ export function TransactionRow({
             <span>
               {transaction.title ? `${transaction.category.name} · ` : ""}
               {time}
+              {transaction.foreign
+                ? ` · ${formatMoneyMinor(
+                    transaction.foreign.amountMinor,
+                    transaction.foreign.currencyCode,
+                    transaction.foreign.exponent,
+                    locale,
+                  )}`
+                : ""}
             </span>
             {transaction.locationStatus === "attached" ? (
               <span

@@ -8,6 +8,8 @@ import { ErrorState, PageLoading } from "../../components/States";
 import { useToast } from "../../components/Toast/ToastProvider";
 import { LanguageSwitcher } from "../../components/LanguageSwitcher";
 import { CurrencyField } from "../../components/CurrencyField";
+import { formatRateDate } from "../exchangeRates/ForeignAmountFields";
+import { useExchangeRate } from "../exchangeRates/useExchangeRate";
 import { useI18n } from "../../i18n";
 import {
   ActionMenu,
@@ -34,7 +36,14 @@ export function SettingsPage({ settings, meta }: { settings: Settings; meta: Met
   const navigate = useNavigate();
   const location = useLocation();
   const { showToast } = useToast();
-  const { messages } = useI18n();
+  const { locale, messages } = useI18n();
+  const [travelDraft, setTravelDraft] = useState(
+    settings.travelCurrencyCode || (settings.currencyCode === "USD" ? "EUR" : "USD"),
+  );
+  const travelRate = useExchangeRate(
+    settings.travelCurrencyCode || undefined,
+    settings.currencyCode,
+  );
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -387,6 +396,62 @@ export function SettingsPage({ settings, meta }: { settings: Settings; meta: Met
               >
                 {messages.settings.updateCurrency}
               </Button>
+            </div>
+          </Card>
+          <Card>
+            <div className={styles.settingHeading}>
+              <span className={styles.settingIcon}>
+                <Icon name="flight" />
+              </span>
+              <div>
+                <h2>{messages.travel.settingsTitle}</h2>
+                <p>{messages.travel.settingsDescription}</p>
+              </div>
+            </div>
+            <div className={styles.form}>
+              <SwitchField
+                checked={Boolean(settings.travelCurrencyCode)}
+                onCheckedChange={(enabled) =>
+                  patchSettings.mutate({ travelCurrencyCode: enabled ? travelDraft : "" })
+                }
+                disabled={patchSettings.isPending || travelDraft === settings.currencyCode}
+                label={messages.travel.enable}
+                description={messages.travel.enableDescription}
+              />
+              <CurrencyField
+                currencies={meta.currencies}
+                value={travelDraft}
+                onValueChange={(value) => {
+                  setTravelDraft(value);
+                  if (settings.travelCurrencyCode)
+                    patchSettings.mutate({ travelCurrencyCode: value });
+                }}
+                label={messages.travel.travelCurrency}
+                supportingText={messages.travel.travelCurrencySupporting}
+                excludeCodes={[settings.currencyCode]}
+                error={settingsFields.travelCurrencyCode}
+                disabled={patchSettings.isPending}
+              />
+              {settings.travelCurrencyCode && travelRate.rate ? (
+                <p className={styles.hint}>
+                  {messages.travel.currentRate(
+                    messages.travel.rateEquation(
+                      travelRate.rate.from,
+                      travelRate.rate.rate,
+                      travelRate.rate.to,
+                    ),
+                    formatRateDate(travelRate.rate.asOf, locale),
+                  )}
+                </p>
+              ) : settings.travelCurrencyCode && travelRate.unavailable ? (
+                <p className={styles.hint}>{messages.travel.unavailable}</p>
+              ) : null}
+              <p className={styles.hint}>
+                {messages.travel.attribution}
+                <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">
+                  ExchangeRate-API
+                </a>
+              </p>
             </div>
           </Card>
           <Card className={styles.settingWide}>

@@ -115,6 +115,12 @@ func DefaultCategories(locale Locale) (expense, income []CategorySeed) {
 }
 
 var english = map[string]string{
+	"請選擇帳本幣別以外的支援幣別。":                    "Choose a supported currency other than the ledger currency.",
+	"目前無法取得匯率，請手動輸入匯率。":                  "The exchange rate is unavailable right now. Enter the rate manually.",
+	"匯率必須是大於零的數字，最多 12 位小數。":             "The exchange rate must be a number greater than zero with at most 12 decimal places.",
+	"匯率來源必須是 live 或 manual。":             "The exchange-rate source must be live or manual.",
+	"匯率時間無效。":                            "The exchange-rate time is invalid.",
+	"換算後的金額必須大於零且不得超過上限。":                "The converted amount must be greater than zero and within the limit.",
 	"請提供預算清單，最多 201 筆。":                  "Provide a budget list with at most 201 items.",
 	"預算分類無效或重複。":                         "The budget category is invalid or duplicated.",
 	"預算只能使用支出分類。":                        "Budgets require expense categories.",

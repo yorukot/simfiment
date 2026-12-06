@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"simfiment/internal/database"
@@ -20,6 +21,7 @@ type SettingsUpdate struct {
 	Timezone                 *string `json:"timezone"`
 	Locale                   *string `json:"locale"`
 	CurrencyCode             *string `json:"currencyCode"`
+	TravelCurrencyCode       *string `json:"travelCurrencyCode"`
 	ConfirmTimezoneChange    bool    `json:"confirmTimezoneChange"`
 	ConfirmCurrencyChange    bool    `json:"confirmCurrencyChange"`
 }
@@ -77,6 +79,17 @@ func (s *Service) UpdateSettings(ctx context.Context, update SettingsUpdate) (do
 			current.CurrencyExponent = currency.Exponent
 		}
 	}
+	if update.TravelCurrencyCode != nil {
+		if code := strings.TrimSpace(*update.TravelCurrencyCode); code == "" {
+			current.TravelCurrencyCode = ""
+		} else if currency, supported := domain.Currency(code); !supported || currency.Code == current.CurrencyCode {
+			fields["travelCurrencyCode"] = "請選擇帳本幣別以外的支援幣別。"
+		} else {
+			current.TravelCurrencyCode = currency.Code
+		}
+	} else if currencyChanged && current.TravelCurrencyCode == current.CurrencyCode {
+		current.TravelCurrencyCode = ""
+	}
 	if len(fields) > 0 {
 		return current, domain.ValidationError(fields)
 	}
@@ -95,8 +108,7 @@ func (s *Service) UpdateSettings(ctx context.Context, update SettingsUpdate) (do
 				return err
 			}
 		}
-		return txStore.UpdateSettings(ctx, current.Theme, current.AutomaticLocationEnable,
-			current.Timezone, current.Locale, current.CurrencyCode, current.CurrencyExponent, now)
+		return txStore.UpdateSettings(ctx, current, now)
 	})
 	if errors.Is(err, store.ErrCurrencyWouldZero) {
 		return current, domain.ValidationError(map[string]string{

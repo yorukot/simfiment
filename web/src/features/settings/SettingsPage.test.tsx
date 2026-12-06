@@ -93,3 +93,58 @@ describe("SettingsPage backup restore", () => {
     expect(await screen.findByText("選取的檔案不是有效的 Simfiment 備份。")).toBeVisible();
   });
 });
+
+describe("SettingsPage travel mode", () => {
+  it("turns travel mode on with the chosen currency", async () => {
+    const user = userEvent.setup();
+    const patches: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "/api/v1/operations/status")
+          return Response.json({ data: { databaseHealthy: true } });
+        if (url === "/api/v1/settings" && init?.method === "PATCH") {
+          patches.push(JSON.parse(String(init.body)));
+          return Response.json({ data: { ...settings, travelCurrencyCode: "JPY" } });
+        }
+        if (url === "/api/v1/session")
+          return Response.json({
+            data: { authenticated: true, expiresAt: "", csrfToken: "csrf-test", settings },
+          });
+        throw new Error(`Unexpected request: ${url}`);
+      }),
+    );
+    setCSRFToken("csrf-test");
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/settings"]}>
+          <UIProvider>
+            <ToastProvider>
+              <SettingsPage
+                settings={{ ...settings, travelCurrencyCode: "" }}
+                meta={{
+                  ...meta,
+                  currencies: [
+                    { code: "TWD", exponent: 0 },
+                    { code: "JPY", exponent: 0 },
+                    { code: "USD", exponent: 2 },
+                  ],
+                }}
+              />
+            </ToastProvider>
+          </UIProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "旅行幣別" }));
+    expect(screen.queryByRole("option", { name: /TWD/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("option", { name: /JPY/ }));
+    expect(patches).toHaveLength(0);
+    await user.click(screen.getByRole("switch", { name: /開啟出國模式/ }));
+    await waitFor(() => expect(patches).toEqual([{ travelCurrencyCode: "JPY" }]));
+  });
+});

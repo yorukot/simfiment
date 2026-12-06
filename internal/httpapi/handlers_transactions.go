@@ -16,6 +16,7 @@ var transactionCSVHeader = []string{
 	"id", "occurred_at", "local_date", "kind", "amount", "currency", "category", "title",
 	"source", "location_status", "latitude", "longitude", "accuracy_m", "location_captured_at",
 	"created_at", "updated_at", "settlement_counterparty", "settlement_due_on", "settlement_status", "settlement_completed_at",
+	"foreign_amount", "foreign_currency", "exchange_rate", "exchange_rate_source",
 }
 
 func (a *API) listTransactions(w http.ResponseWriter, r *http.Request) {
@@ -86,6 +87,11 @@ func (a *API) exportTransactionsCSV(w http.ResponseWriter, r *http.Request) {
 				completed = item.Settlement.CompletedAt.UTC().Format(time.RFC3339Nano)
 			}
 		}
+		foreignAmount, foreignCurrency, rate, rateSource := "", "", "", ""
+		if item.Foreign != nil {
+			foreignAmount = formatMinorAmount(item.Foreign.AmountMinor, item.Foreign.Exponent)
+			foreignCurrency, rate, rateSource = item.Foreign.CurrencyCode, item.Foreign.Rate, item.Foreign.RateSource
+		}
 		_ = writer.Write([]string{
 			strconv.FormatInt(item.ID, 10),
 			item.OccurredAt.Format(time.RFC3339Nano),
@@ -103,6 +109,7 @@ func (a *API) exportTransactionsCSV(w http.ResponseWriter, r *http.Request) {
 			capturedAt,
 			item.CreatedAt.UTC().Format(time.RFC3339Nano),
 			item.UpdatedAt.UTC().Format(time.RFC3339Nano), counterparty, dueOn, status, completed,
+			foreignAmount, foreignCurrency, rate, rateSource,
 		})
 	}
 	writer.Flush()

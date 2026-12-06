@@ -149,6 +149,12 @@ button repeats the amount, such as "儲存支出 −NT$ 180".
 - Options open in place: 標題 reveals the title field, the time opens a date and time
   field, location is a switch that shows its status, and 借還款 reveals the counterparty
   and due date.
+- The currency in front of the amount is a tonal pill that opens a searchable currency
+  list, with the ledger and travel currencies first. Travel mode only changes the default.
+  With a foreign currency, the line under the amount reads "≈ NT$ 253 · 1 JPY = 0.2105 TWD
+  · 12/6 更新"; the rate is a quiet text button that opens a manual rate field, and the
+  save button shows the converted ledger amount. Rows add the original amount to their
+  meta line ("飲食 · 12:31 · ¥1,200").
 - After a save the form resets to an expense and stays open for the next entry.
 
 ### 今天 (today)

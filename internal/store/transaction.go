@@ -18,7 +18,9 @@ const transactionSelect = `SELECT
 	t.source, t.recurring_occurrence_id, t.location_status, t.deleted_at,
 	t.created_at, t.updated_at,
 	l.latitude, l.longitude, l.accuracy_m, l.captured_at,
- t.settlement_counterparty, t.settlement_due_on, t.settlement_completed_at
+ t.settlement_counterparty, t.settlement_due_on, t.settlement_completed_at,
+	t.foreign_amount_minor, t.foreign_currency_code, t.exchange_rate, t.exchange_rate_source,
+	t.exchange_rate_as_of
 FROM transactions t
 JOIN categories c ON c.id = t.category_id
 LEFT JOIN transaction_locations l ON l.transaction_id = t.id`
@@ -38,6 +40,7 @@ type InsertTransaction struct {
 	Source                string
 	RecurringOccurrenceID *int64
 	LocationStatus        string
+	Foreign               *domain.ForeignAmount
 	Now                   time.Time
 }
 
@@ -79,15 +82,18 @@ func (s *Store) InsertTransaction(ctx context.Context, input InsertTransaction) 
 	if input.RecurringOccurrenceID != nil {
 		occurrence = *input.RecurringOccurrenceID
 	}
+	foreign := foreignColumns(input.Foreign)
 	result, err := s.q.ExecContext(ctx, `INSERT INTO transactions(
 		client_request_id, request_fingerprint, kind, amount_minor, currency_code, category_id,
 		title, occurred_at_utc_ms, occurred_local_date, occurred_timezone, source,
-		recurring_occurrence_id, location_status, created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		recurring_occurrence_id, location_status, created_at, updated_at,
+		foreign_amount_minor, foreign_currency_code, exchange_rate, exchange_rate_source, exchange_rate_as_of
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		input.ClientRequestID, input.RequestFingerprint, input.Kind, input.AmountMinor,
 		input.CurrencyCode, input.CategoryID, input.Title, input.OccurredAtUTC.UTC().UnixMilli(),
 		input.OccurredLocalDate, input.OccurredTimezone, input.Source, occurrence,
-		input.LocationStatus, input.Now.UTC().UnixMilli(), input.Now.UTC().UnixMilli())
+		input.LocationStatus, input.Now.UTC().UnixMilli(), input.Now.UTC().UnixMilli(),
+		foreign[0], foreign[1], foreign[2], foreign[3], foreign[4])
 	if err != nil {
 		return 0, fmt.Errorf("insert transaction: %w", err)
 	}
@@ -200,6 +206,30 @@ func (s *Store) UpdateTransaction(ctx context.Context, id int64, kind string, am
 	return nil
 }
 
+// SetForeignAmount replaces or, when foreign is nil, clears a transaction's
+// original foreign-currency amount and locked exchange rate.
+func (s *Store) SetForeignAmount(ctx context.Context, id int64, foreign *domain.ForeignAmount, now time.Time) error {
+	values := foreignColumns(foreign)
+	_, err := s.q.ExecContext(ctx, `UPDATE transactions SET foreign_amount_minor = ?, foreign_currency_code = ?,
+		exchange_rate = ?, exchange_rate_source = ?, exchange_rate_as_of = ?, updated_at = ? WHERE id = ?`,
+		values[0], values[1], values[2], values[3], values[4], now.UTC().UnixMilli(), id)
+	if err != nil {
+		return fmt.Errorf("set foreign amount: %w", err)
+	}
+	return nil
+}
+
+func foreignColumns(foreign *domain.ForeignAmount) [5]any {
+	if foreign == nil {
+		return [5]any{}
+	}
+	var asOf any
+	if foreign.RateAsOf != nil {
+		asOf = foreign.RateAsOf.UTC().UnixMilli()
+	}
+	return [5]any{foreign.AmountMinor, foreign.CurrencyCode, foreign.Rate, foreign.RateSource, asOf}
+}
+
 // SetTransactionDeleted applies an idempotent soft-delete or restore.
 func (s *Store) SetTransactionDeleted(ctx context.Context, id int64, deleted bool, now time.Time) error {
 	query := "UPDATE transactions SET deleted_at = NULL, updated_at = ? WHERE id = ?"
@@ -277,6 +307,8 @@ func scanTransaction(row rowScanner) (domain.Transaction, error) {
 	var occurredTimezone string
 	var counterparty, dueOn string
 	var completed sql.NullInt64
+	var foreignAmount, rateAsOf sql.NullInt64
+	var foreignCurrency, rate, rateSource sql.NullString
 	err := row.Scan(
 		&out.ID, &out.ClientRequestID, &out.Kind, &out.AmountMinor, &out.CurrencyCode,
 		&out.Category.ID, &out.Category.Kind, &out.Category.Name, &out.Category.IconKey,
@@ -284,9 +316,19 @@ func scanTransaction(row rowScanner) (domain.Transaction, error) {
 		&out.OccurredLocalDate, &occurredTimezone, &out.Source, &occurrence, &out.LocationStatus,
 		&deleted, &created, &updated, &latitude, &longitude, &accuracy, &captured,
 		&counterparty, &dueOn, &completed,
+		&foreignAmount, &foreignCurrency, &rate, &rateSource, &rateAsOf,
 	)
 	if err != nil {
 		return out, fmt.Errorf("scan transaction: %w", err)
+	}
+	if foreignAmount.Valid && foreignCurrency.Valid && rate.Valid {
+		currency, _ := domain.Currency(foreignCurrency.String)
+		out.Foreign = &domain.ForeignAmount{AmountMinor: foreignAmount.Int64, CurrencyCode: foreignCurrency.String,
+			Exponent: currency.Exponent, Rate: rate.String, RateSource: rateSource.String}
+		if rateAsOf.Valid {
+			value := time.UnixMilli(rateAsOf.Int64).UTC()
+			out.Foreign.RateAsOf = &value
+		}
 	}
 	if counterparty != "" {
 		out.Settlement = &domain.Settlement{Counterparty: counterparty, DueOn: dueOn, Status: "pending"}
