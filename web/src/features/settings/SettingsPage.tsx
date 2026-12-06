@@ -26,6 +26,7 @@ import {
   type CategoryIconTranslationKey,
   type IconName,
 } from "../../components/ui";
+import { PageHeader } from "../../components/PageHeader";
 import styles from "../../styles/ui.module.css";
 
 export function SettingsPage({ settings, meta }: { settings: Settings; meta: Meta }) {
@@ -609,13 +610,7 @@ function SettingsScaffold({ children }: { children: React.ReactNode }) {
   ] satisfies Array<{ to: string; label: string; icon: IconName }>;
   return (
     <>
-      <header className={styles.pageHeader}>
-        <div>
-          <p className={styles.eyebrow}>{messages.settings.eyebrow}</p>
-          <h1>{messages.settings.title}</h1>
-          <p>{messages.settings.intro}</p>
-        </div>
-      </header>
+      <PageHeader title={messages.settings.title} description={messages.settings.intro} />
       <nav className={styles.settingsTabs} aria-label={messages.settings.sections}>
         {settingsTabs.map((tab) => (
           <NavLink

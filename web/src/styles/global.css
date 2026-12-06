@@ -5,6 +5,7 @@
 }
 html {
   min-width: 320px;
+  -webkit-tap-highlight-color: transparent;
   background: var(--md-sys-color-background);
 }
 body {
@@ -15,6 +16,7 @@ body {
   background: var(--md-sys-color-background);
   color: var(--md-sys-color-on-background);
   font-family: var(--font-sans);
+  font-feature-settings: "tnum";
   -webkit-font-smoothing: antialiased;
 }
 #root {
@@ -50,32 +52,46 @@ p {
   margin-top: 0;
 }
 h1 {
-  font-size: clamp(2rem, 5vw, 2.75rem);
-  font-weight: 580;
-  line-height: 1.12;
-  letter-spacing: -0.04em;
+  font-size: 1.875rem;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
 }
 h2 {
-  font-size: 1.375rem;
-  font-weight: 620;
-  line-height: 1.3;
-  letter-spacing: -0.015em;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--sim-text-2);
 }
 h3 {
   font-size: 1rem;
-  font-weight: 680;
+  font-weight: 620;
   line-height: 1.4;
 }
 p {
   line-height: 1.6;
 }
 :focus-visible {
-  outline: 3px solid var(--md-sys-color-tertiary);
-  outline-offset: 3px;
+  outline: 2px solid var(--sim-focus);
+  outline-offset: 2px;
 }
 ::selection {
-  background: var(--md-sys-color-tertiary-container);
-  color: var(--md-sys-color-on-tertiary-container);
+  background: var(--sim-selection);
+  color: var(--sim-text);
+}
+kbd {
+  display: inline-flex;
+  min-width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  background: var(--sim-fill);
+  color: var(--sim-text-2);
+  padding: 0 5px;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -84,6 +100,9 @@ p {
   *::after {
     scroll-behavior: auto !important;
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
   }
 }

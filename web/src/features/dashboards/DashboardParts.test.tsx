@@ -9,16 +9,16 @@ const categories: CategoryTotal[] = [
 ];
 
 describe("CategoryBars", () => {
-  it("shows each category amount and share of the period total", () => {
+  it("shows each category amount, its share of the total, and a bar scaled to the largest", () => {
     const { container } = render(<CategoryBars items={categories} currency="TWD" kind="expense" />);
 
     expect(screen.getByText("58%")).toBeInTheDocument();
     expect(screen.getByText("42%")).toBeInTheDocument();
-    expect(screen.getByText("NT$ 111")).toBeInTheDocument();
+    expect(screen.getByText("111")).toBeInTheDocument();
     expect(screen.queryByText(/1 筆/)).not.toBeInTheDocument();
-    const bars = container.querySelectorAll<HTMLElement>("[aria-hidden='true'] > div");
-    expect(bars[0]).toHaveStyle({ width: "58.12%" });
-    expect(bars[1]).toHaveStyle({ width: "41.88%" });
+    const bars = container.querySelectorAll<HTMLElement>("[aria-hidden='true'] > span");
+    expect(bars[0]).toHaveStyle({ width: "100%" });
+    expect(bars[1]).toHaveStyle({ width: "72.07%" });
   });
 
   it("formats whole, tiny, and empty shares", () => {

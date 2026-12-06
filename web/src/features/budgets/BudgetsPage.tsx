@@ -18,6 +18,7 @@ import { useI18n } from "../../i18n";
 import { currencySymbol, majorToMinor, minorToMajorInput, moneyInputBounds } from "../../lib/money";
 import { useLocalDate } from "../../lib/useLocalDate";
 import { useBudgets } from "./BudgetBalance";
+import { PageHeader } from "../../components/PageHeader";
 import styles from "../../styles/ui.module.css";
 
 export function BudgetsPage({
@@ -43,14 +44,16 @@ export function BudgetsPage({
   return (
     <>
       {!embedded && (
-        <header className={styles.pageHeader}>
-          <div>
-            <p className={styles.eyebrow}>SIMFIMENT</p>
-            <h1>{m.title}</h1>
-            <p>{m.description}</p>
-          </div>
-          <Button onClick={() => setEditing(true)}>{m.edit}</Button>
-        </header>
+        <PageHeader
+          title={m.title}
+          description={m.description}
+          record={false}
+          actions={
+            <Button size="small" type="button" onClick={() => setEditing(true)}>
+              {m.edit}
+            </Button>
+          }
+        />
       )}
       {embedded && !editing && (
         <Button type="button" variant="outlined" onClick={() => setEditing(true)}>

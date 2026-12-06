@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorMessage } from "../../api/client";
 import type { Category, EntryLocation, Kind, Settings, Transaction } from "../../api/types";
@@ -8,18 +8,20 @@ import {
   Button,
   CategoryIcon,
   ChoiceChipGroup,
-  Disclosure,
-  NumericField,
   SegmentedControl,
-  SwitchField,
+  StrokeIcon,
   TextField,
 } from "../../components/ui";
-import { dateTimeInputInTimezone, zonedLocalToISO } from "../../lib/date";
-import { currencySymbol, majorToMinor, moneyInputBounds } from "../../lib/money";
+import { dateTimeInputInTimezone, todayInTimezone, zonedLocalToISO } from "../../lib/date";
+import { cssVars } from "../../lib/cssVars";
+import { evaluateAmount, isExpression, normalizeAmountInput } from "../../lib/expression";
+import { currencySymbol, formatMinorBare } from "../../lib/money";
+import { keypadQuery, useMediaQuery } from "../../lib/useMediaQuery";
 import { useI18n } from "../../i18n";
 import styles from "../../styles/ui.module.css";
-import { BudgetBalance } from "../budgets/BudgetBalance";
+import { BudgetLine } from "../budgets/BudgetBalance";
 import { SettlementFields } from "../settlements/SettlementFields";
+import { AmountKeypad } from "./AmountKeypad";
 import { useEntryLocation } from "./useEntryLocation";
 
 type Props = {
@@ -27,7 +29,6 @@ type Props = {
   settings: Settings;
   onClose: () => void;
   inline?: boolean;
-  selectedKind?: Kind;
 };
 
 function newRequestID() {
@@ -36,13 +37,17 @@ function newRequestID() {
     : `request-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export function TransactionEntry({ open, settings, onClose, inline = false, selectedKind }: Props) {
+export function TransactionEntry({ open, settings, onClose, inline = false }: Props) {
   const amountRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+  const chipsRef = useRef<HTMLDivElement>(null);
   const submittingRef = useRef(false);
   const submittedAtRef = useRef<string | undefined>(undefined);
+  const amountId = useId();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const { locale, messages } = useI18n();
+  const showKeypad = useMediaQuery(keypadQuery);
   const [kind, setKind] = useState<Kind>("expense");
   const [amount, setAmount] = useState("");
   const [categoryId, setCategoryId] = useState<number>();
@@ -50,6 +55,8 @@ export function TransactionEntry({ open, settings, onClose, inline = false, sele
   const [counterparty, setCounterparty] = useState("");
   const [dueOn, setDueOn] = useState("");
   const [title, setTitle] = useState("");
+  const [titleOpen, setTitleOpen] = useState(false);
+  const [timeOpen, setTimeOpen] = useState(false);
   const [occurredAt, setOccurredAt] = useState(() =>
     dateTimeInputInTimezone(new Date(), settings.timezone),
   );
@@ -57,7 +64,6 @@ export function TransactionEntry({ open, settings, onClose, inline = false, sele
   const [locationEnabled, setLocationEnabled] = useState(settings.automaticLocationEnabled);
   const [addingCategory, setAddingCategory] = useState(false);
   const [categoryName, setCategoryName] = useState("");
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [requestId, setRequestId] = useState(newRequestID);
   // Capture only for an active, verified entry, and refresh for each new transaction.
   const locationCapture = useEntryLocation(open && locationEnabled, requestId);
@@ -67,17 +73,17 @@ export function TransactionEntry({ open, settings, onClose, inline = false, sele
       api.get<Category[]>(`/api/v1/categories?kind=${kind}&includeArchived=false`, signal),
     enabled: open,
   });
+  // Bring the chosen category into view in the sideways-scrolling row on phones.
+  useEffect(() => {
+    chipsRef.current
+      ?.querySelector("[data-pressed]")
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  }, [categoryId]);
   useEffect(() => {
     if (!open) return;
     const timeout = window.setTimeout(() => amountRef.current?.focus(), 80);
     return () => window.clearTimeout(timeout);
   }, [open, requestId]);
-  useEffect(() => {
-    if (selectedKind) {
-      setKind(selectedKind);
-      setCategoryId(undefined);
-    }
-  }, [selectedKind]);
 
   const createCategory = useMutation({
     mutationFn: () =>
@@ -103,7 +109,7 @@ export function TransactionEntry({ open, settings, onClose, inline = false, sele
       return api.post<Record<string, unknown>, Transaction>("/api/v1/transactions", {
         clientRequestId: requestId,
         kind,
-        amountMinor: majorToMinor(amount, settings.currencyExponent) ?? 0,
+        amountMinor: evaluateAmount(amount, settings.currencyExponent) ?? 0,
         categoryId,
         title,
         occurredAt: submittedAtRef.current,
@@ -163,10 +169,12 @@ export function TransactionEntry({ open, settings, onClose, inline = false, sele
   function resetAfterSuccess() {
     submittedAtRef.current = undefined;
     submittingRef.current = false;
-    setKind(selectedKind ?? "expense");
+    setKind("expense");
     setAmount("");
     setCategoryId(undefined);
     setTitle("");
+    setTitleOpen(false);
+    setTimeOpen(false);
     setSettlementEnabled(false);
     setCounterparty("");
     setDueOn("");
@@ -175,24 +183,27 @@ export function TransactionEntry({ open, settings, onClose, inline = false, sele
     setLocationEnabled(settings.automaticLocationEnabled);
     setAddingCategory(false);
     setCategoryName("");
-    setDetailsOpen(false);
     setRequestId(newRequestID());
   }
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!open || submittingRef.current) return;
-    if (!create.isPending && majorToMinor(amount, settings.currencyExponent) && categoryId) {
+    if (!create.isPending && evaluateAmount(amount, settings.currencyExponent) && categoryId) {
       submittingRef.current = true;
       create.mutate();
     }
   }
   const fields = create.error instanceof ApiError ? create.error.fields : {};
-  const amountMinor = majorToMinor(amount, settings.currencyExponent);
-  const amountBounds = moneyInputBounds(settings.currencyExponent);
+  const amountMinor = evaluateAmount(amount, settings.currencyExponent);
+  const expression = isExpression(amount);
   const localAmountError =
-    amount && amountMinor === undefined
-      ? messages.common.invalidAmountForCurrency(settings.currencyCode, settings.currencyExponent)
+    amount.trim() && amountMinor === undefined && !/[+−×÷]\s*$/.test(amount)
+      ? expression
+        ? messages.entry.expressionInvalid
+        : messages.common.invalidAmountForCurrency(settings.currencyCode, settings.currencyExponent)
       : undefined;
+  const amountError = fields.amountMinor || localAmountError;
+  const symbol = currencySymbol(locale, settings.currencyCode);
   const statusText = !locationEnabled
     ? messages.transactionEntry.locationOff
     : locationCapture.status === "finding"
@@ -202,143 +213,248 @@ export function TransactionEntry({ open, settings, onClose, inline = false, sele
         : locationCapture.status === "permission_denied"
           ? messages.transactionEntry.locationDenied
           : messages.transactionEntry.locationUnavailable;
-  const statusClass =
-    locationCapture.status === "ready"
-      ? styles.statusReady
-      : locationCapture.status === "finding"
-        ? styles.statusFinding
-        : "";
+  const effectiveDateTime = dateEdited
+    ? occurredAt
+    : dateTimeInputInTimezone(new Date(), settings.timezone);
+  const timeLabel =
+    effectiveDateTime.slice(0, 10) === todayInTimezone(settings.timezone)
+      ? effectiveDateTime.slice(11, 16)
+      : `${Number(effectiveDateTime.slice(5, 7))}/${Number(effectiveDateTime.slice(8, 10))} ${effectiveDateTime.slice(11, 16)}`;
+  const selectedCategory = categoriesQuery.data?.find((category) => category.id === categoryId);
+  const saveLabel =
+    kind === "expense"
+      ? messages.transactionEntry.saveExpense
+      : messages.transactionEntry.saveIncome;
   const form = (
-    <form className={styles.form} onSubmit={submit}>
-      {inline && (
-        <BudgetBalance
-          settings={settings}
-          categoryId={kind === "expense" ? categoryId : undefined}
-          categoryName={categoriesQuery.data?.find((category) => category.id === categoryId)?.name}
-          enabled={open}
-        />
-      )}
-      {!selectedKind && (
-        <SegmentedControl
-          label={messages.common.transactionType}
-          value={kind}
-          onValueChange={(value) => {
-            setKind(value);
-            setCategoryId(undefined);
-          }}
-          options={[
-            { value: "expense", label: messages.common.expense },
-            { value: "income", label: messages.common.income },
-          ]}
-        />
-      )}
-      <NumericField
-        key={requestId}
-        label={messages.common.amount}
-        prefix={currencySymbol(locale, settings.currencyCode)}
-        value={amount}
-        onValueChange={setAmount}
-        min={amountBounds.min}
-        max={amountBounds.max}
-        step={amountBounds.step}
-        fractionDigits={settings.currencyExponent}
-        required
-        error={fields.amountMinor || localAmountError}
-        amount
-        inputRef={amountRef}
-      />
-      <fieldset className={styles.choiceFieldset}>
-        <legend className={styles.label}>{messages.common.category}</legend>
-        <ChoiceChipGroup
-          label={messages.common.category}
-          value={categoryId ? String(categoryId) : undefined}
-          onValueChange={(value) => setCategoryId(Number(value))}
-          options={(categoriesQuery.data ?? []).map((category) => ({
-            value: String(category.id),
-            label: category.name,
-            icon: <CategoryIcon iconKey={category.iconKey} width={20} height={20} />,
-          }))}
-        />
-        <Button
-          variant="outlined"
-          size="small"
-          type="button"
-          onClick={() => setAddingCategory((value) => !value)}
-        >
-          {messages.transactionEntry.newCategory}
-        </Button>
-        {fields.categoryId ? <span className={styles.fieldError}>{fields.categoryId}</span> : null}
-        {addingCategory ? (
-          <div className={styles.inlineForm}>
-            <TextField
-              label={messages.transactionEntry.newCategoryName}
-              value={categoryName}
-              onChange={(event) => setCategoryName(event.target.value)}
-              maxLength={30}
-            />
-            <Button
-              variant="tonal"
-              type="button"
-              loading={createCategory.isPending}
-              disabled={!categoryName.trim()}
-              onClick={() => createCategory.mutate()}
-            >
-              {messages.transactionEntry.create}
-            </Button>
-          </div>
-        ) : null}
-        {createCategory.error ? (
-          <span className={styles.fieldError}>{errorMessage(createCategory.error)}</span>
-        ) : null}
-      </fieldset>
-      <TextField
-        label={messages.common.optionalTitle}
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        maxLength={80}
-        placeholder={messages.transactionEntry.titlePlaceholder}
-        error={fields.title}
-      />
-      <SettlementFields
-        enabled={settlementEnabled}
-        onEnabled={setSettlementEnabled}
-        counterparty={counterparty}
-        onCounterparty={setCounterparty}
-        dueOn={dueOn}
-        onDueOn={setDueOn}
-        kind={kind}
-        errors={fields}
-      />
-      <Disclosure
-        label={messages.transactionEntry.otherOptions}
-        open={detailsOpen}
-        onOpenChange={setDetailsOpen}
-      >
-        <div className={styles.form}>
-          <TextField
-            label={messages.common.dateTime}
-            type="datetime-local"
-            value={occurredAt}
-            max={dateTimeInputInTimezone(new Date(Date.now() + 5 * 60_000), settings.timezone)}
-            onChange={(event) => {
-              setDateEdited(true);
-              setOccurredAt(event.target.value);
+    <form
+      className={`${styles.entryForm} ${inline ? styles.entryInline : ""}`}
+      onSubmit={submit}
+      noValidate
+    >
+      <div className={styles.entryFields}>
+        <div className={styles.entryKind}>
+          <SegmentedControl
+            label={messages.common.transactionType}
+            value={kind}
+            onValueChange={(value) => {
+              setKind(value);
+              setCategoryId(undefined);
             }}
+            options={[
+              { value: "expense", label: messages.common.expense },
+              { value: "income", label: messages.common.income },
+            ]}
           />
-          <SwitchField
-            checked={locationEnabled}
-            onCheckedChange={setLocationEnabled}
-            label={messages.transactionEntry.attachLocation}
-            description={messages.transactionEntry.attachLocationDescription}
-          />
-          <div className={styles.locationStatus} aria-live="polite">
-            <span className={`${styles.statusDot} ${statusClass}`} />
-            {messages.transactionEntry.locationStatus(statusText)}
-          </div>
         </div>
-      </Disclosure>
-      {create.error ? <p className={styles.formError}>{errorMessage(create.error)}</p> : null}
-      <div className={styles.stickyAction}>
+        <div className={styles.amountBlock}>
+          <label className={styles.srOnly} htmlFor={amountId}>
+            {messages.common.amount}
+          </label>
+          <div
+            className={`${styles.amountDisplay} ${expression ? styles.amountDisplayExpression : ""}`}
+          >
+            {!expression ? (
+              <span className={styles.amountSymbol} aria-hidden="true">
+                {symbol}
+              </span>
+            ) : null}
+            <input
+              key={requestId}
+              id={amountId}
+              ref={amountRef}
+              className={styles.amountInput}
+              style={cssVars({ "--chars": Math.max(1, amount.length) })}
+              value={amount}
+              onChange={(event) => setAmount(normalizeAmountInput(event.target.value))}
+              inputMode={
+                showKeypad ? "none" : settings.currencyExponent > 0 ? "decimal" : "numeric"
+              }
+              autoComplete="off"
+              placeholder="0"
+              aria-invalid={amountError ? true : undefined}
+              aria-describedby={amountError ? `${amountId}-error` : undefined}
+              enterKeyHint="done"
+            />
+          </div>
+          {expression ? (
+            <output className={styles.amountResult} htmlFor={amountId} aria-live="polite">
+              <span className={styles.amountSymbol}>{symbol}</span>
+              {amountMinor ? formatMinorBare(amountMinor, settings.currencyExponent, locale) : "—"}
+            </output>
+          ) : null}
+          {amountError ? (
+            <span id={`${amountId}-error`} className={styles.fieldError}>
+              {amountError}
+            </span>
+          ) : (
+            <BudgetLine
+              settings={settings}
+              kind={kind}
+              amountMinor={amountMinor}
+              categoryId={categoryId}
+              categoryName={selectedCategory?.name}
+              enabled={open}
+            />
+          )}
+        </div>
+        <fieldset className={styles.choiceFieldset}>
+          <legend className={styles.srOnly}>{messages.common.category}</legend>
+          <div className={styles.categoryChips} ref={chipsRef}>
+            <ChoiceChipGroup
+              label={messages.common.category}
+              value={categoryId ? String(categoryId) : undefined}
+              onValueChange={(value) => setCategoryId(Number(value))}
+              options={(categoriesQuery.data ?? []).map((category) => ({
+                value: String(category.id),
+                label: category.name,
+                icon: <CategoryIcon iconKey={category.iconKey} width={18} height={18} />,
+              }))}
+            />
+            <button
+              type="button"
+              className={styles.ghostChip}
+              aria-expanded={addingCategory}
+              onClick={() => setAddingCategory((value) => !value)}
+            >
+              {messages.transactionEntry.newCategory}
+            </button>
+          </div>
+          {fields.categoryId ? (
+            <span className={styles.fieldError}>{fields.categoryId}</span>
+          ) : null}
+          {addingCategory ? (
+            <div className={styles.inlineForm}>
+              <TextField
+                label={messages.transactionEntry.newCategoryName}
+                value={categoryName}
+                onChange={(event) => setCategoryName(event.target.value)}
+                maxLength={30}
+                autoFocus
+              />
+              <Button
+                variant="tonal"
+                type="button"
+                loading={createCategory.isPending}
+                disabled={!categoryName.trim()}
+                onClick={() => createCategory.mutate()}
+              >
+                {messages.transactionEntry.create}
+              </Button>
+            </div>
+          ) : null}
+          {createCategory.error ? (
+            <span className={styles.fieldError}>{errorMessage(createCategory.error)}</span>
+          ) : null}
+        </fieldset>
+        <div className={styles.entryOptions}>
+          <button
+            type="button"
+            className={styles.optionButton}
+            aria-expanded={titleOpen || Boolean(title)}
+            onClick={() => {
+              setTitleOpen((value) => !value || Boolean(title));
+              window.setTimeout(() => titleRef.current?.focus(), 0);
+            }}
+          >
+            <StrokeIcon name={title ? "title" : "plus"} size={17} strokeWidth={2} />
+            <span className={styles.optionText}>{title || messages.entry.titleOption}</span>
+          </button>
+          <button
+            type="button"
+            className={styles.optionButton}
+            aria-expanded={timeOpen}
+            aria-label={messages.entry.timeOption(timeLabel)}
+            onClick={() => setTimeOpen((value) => !value)}
+          >
+            <StrokeIcon name="clock" size={17} strokeWidth={2} />
+            {timeLabel}
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={locationEnabled}
+            className={styles.optionButton}
+            aria-label={messages.transactionEntry.locationStatus(statusText)}
+            title={messages.transactionEntry.attachLocationDescription}
+            onClick={() => setLocationEnabled((value) => !value)}
+          >
+            <StrokeIcon name="pin" size={17} strokeWidth={2} />
+            <span
+              className={`${styles.statusDot} ${
+                locationEnabled && locationCapture.status === "ready"
+                  ? styles.statusReady
+                  : locationEnabled && locationCapture.status === "finding"
+                    ? styles.statusFinding
+                    : ""
+              }`}
+              aria-hidden="true"
+            />
+            {statusText}
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settlementEnabled}
+            className={styles.optionButton}
+            onClick={() => setSettlementEnabled((value) => !value)}
+          >
+            <StrokeIcon name="settle" size={17} strokeWidth={2} />
+            {messages.entry.settlementOption}
+          </button>
+        </div>
+        {titleOpen || title ? (
+          <div className={styles.reveal}>
+            <TextField
+              ref={titleRef}
+              label={messages.common.optionalTitle}
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              maxLength={80}
+              placeholder={messages.transactionEntry.titlePlaceholder}
+              error={fields.title}
+            />
+          </div>
+        ) : null}
+        {timeOpen ? (
+          <div className={styles.reveal}>
+            <TextField
+              label={messages.common.dateTime}
+              type="datetime-local"
+              value={effectiveDateTime}
+              max={dateTimeInputInTimezone(new Date(Date.now() + 5 * 60_000), settings.timezone)}
+              onChange={(event) => {
+                setDateEdited(true);
+                setOccurredAt(event.target.value);
+              }}
+              error={fields.occurredAt}
+            />
+          </div>
+        ) : null}
+        <SettlementFields
+          showSwitch={false}
+          enabled={settlementEnabled}
+          onEnabled={setSettlementEnabled}
+          counterparty={counterparty}
+          onCounterparty={setCounterparty}
+          dueOn={dueOn}
+          onDueOn={setDueOn}
+          kind={kind}
+          errors={fields}
+        />
+        {create.error ? (
+          <p className={styles.formError} role="alert">
+            {errorMessage(create.error)}
+          </p>
+        ) : null}
+      </div>
+      <div className={styles.entryActions}>
+        {showKeypad ? (
+          <AmountKeypad
+            value={amount}
+            onChange={(next) => setAmount(next)}
+            fractionDigits={settings.currencyExponent}
+          />
+        ) : null}
         <Button
           fullWidth
           size="large"
@@ -351,9 +467,13 @@ export function TransactionEntry({ open, settings, onClose, inline = false, sele
             (settlementEnabled && !counterparty.trim())
           }
         >
-          {kind === "expense"
-            ? messages.transactionEntry.saveExpense
-            : messages.transactionEntry.saveIncome}
+          {saveLabel}
+          {amountMinor ? (
+            <span className={styles.saveAmount} aria-hidden="true">
+              {kind === "expense" ? "−" : "+"}
+              {symbol} {formatMinorBare(amountMinor, settings.currencyExponent, locale)}
+            </span>
+          ) : null}
         </Button>
       </div>
     </form>

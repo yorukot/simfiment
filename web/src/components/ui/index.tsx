@@ -35,6 +35,7 @@ export {
   type CategoryIconTranslationKey,
   type IconName,
 } from "./icons";
+export { StrokeIcon, type StrokeIconName } from "./strokeIcons";
 
 function cx(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");

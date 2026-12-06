@@ -65,6 +65,18 @@ export function formatMoneyMinor(
   }).format(major);
 }
 
+/** A number in the ledger currency without its symbol, for lists and secondary figures. */
+export function formatMinorBare(
+  amountMinor: number,
+  exponent: number,
+  locale: SupportedLocale,
+): string {
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: exponent,
+    maximumFractionDigits: exponent,
+  }).format(amountMinor / 10 ** exponent);
+}
+
 export function moneyInputBounds(exponent: number) {
   const scale = 10 ** exponent;
   return {

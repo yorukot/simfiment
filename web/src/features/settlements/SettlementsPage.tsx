@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, PageLoading } from "../../components/States";
 import { Button, Card, SegmentedControl } from "../../components/ui";
 import { useI18n } from "../../i18n";
 import { invalidateTransactionQueries } from "../transactions/TransactionEntry";
+import { PageHeader } from "../../components/PageHeader";
 import styles from "../../styles/ui.module.css";
 
 export function SettlementsPage({ settings }: { settings: Settings }) {
@@ -39,13 +40,7 @@ export function SettlementsPage({ settings }: { settings: Settings }) {
   const items = list.data?.pages.flatMap((page) => page.data) ?? [];
   return (
     <>
-      <header className={styles.pageHeader}>
-        <div>
-          <p className={styles.eyebrow}>SIMFIMENT</p>
-          <h1>{m.title}</h1>
-          <p>{m.description}</p>
-        </div>
-      </header>
+      <PageHeader title={m.title} description={m.description} />
       <div className={styles.form}>
         <SegmentedControl
           label={m.title}

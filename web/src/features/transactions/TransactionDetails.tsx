@@ -18,6 +18,7 @@ import {
 import { dateTimeInputInTimezone, zonedLocalToISO } from "../../lib/date";
 import { currencySymbol, majorToMinor, minorToMajorInput, moneyInputBounds } from "../../lib/money";
 import { useI18n } from "../../i18n";
+import { PageHeader } from "../../components/PageHeader";
 import styles from "../../styles/ui.module.css";
 import { SettlementFields } from "../settlements/SettlementFields";
 import { OpenStreetMapLocation } from "./OpenStreetMapLocation";
@@ -208,19 +209,17 @@ export function TransactionDetails({ settings }: { settings: Settings }) {
   }));
   return (
     <>
-      <header className={styles.pageHeader}>
-        <div>
-          <p className={styles.eyebrow}>{messages.transactionDetails.eyebrow}</p>
-          <h1>{item.title || item.category.name}</h1>
-          <p>
-            {item.category.name} · {occurred}
-          </p>
-        </div>
-        <Button variant="outlined" type="button" onClick={() => navigate(-1)}>
-          <Icon name="chevronLeft" size={20} />
-          {messages.transactionDetails.back}
-        </Button>
-      </header>
+      <PageHeader
+        title={item.title || item.category.name}
+        description={`${item.category.name} · ${occurred}`}
+        record={false}
+        actions={
+          <Button variant="tonal" size="small" type="button" onClick={() => navigate(-1)}>
+            <Icon name="chevronLeft" size={18} />
+            {messages.transactionDetails.back}
+          </Button>
+        }
+      />
       {item.deletedAt ? (
         <p className={styles.formError}>{messages.transactionDetails.deletedNotice}</p>
       ) : null}

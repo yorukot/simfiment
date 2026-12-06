@@ -1,57 +1,123 @@
+/*
+ * Ledger paper and blue ink. Four source colours (navy #0C2C55, deep teal #296374,
+ * slate blue #629FAD, cream #EDEDCE) derive the light and dark themes. Expenses
+ * are not coloured: they are written in ink. See docs/design.md.
+ */
 :root {
   color-scheme: light;
-  --md-sys-color-background: #f8f7f4;
-  --md-sys-color-on-background: #1a1c1e;
-  --md-sys-color-surface: #f8f7f4;
-  --md-sys-color-surface-dim: #d9d9d6;
-  --md-sys-color-surface-bright: #f8f7f4;
-  --md-sys-color-surface-container-lowest: #ffffff;
-  --md-sys-color-surface-container-low: #f2f1ee;
-  --md-sys-color-surface-container: #ecebe8;
-  --md-sys-color-surface-container-high: #e6e5e2;
-  --md-sys-color-surface-container-highest: #e0dfdc;
-  --md-sys-color-on-surface: #1a1c1e;
-  --md-sys-color-on-surface-variant: #45474b;
-  --md-sys-color-inverse-surface: #303033;
-  --md-sys-color-inverse-on-surface: #f2f0f4;
-  --md-sys-color-inverse-primary: #c7c7cb;
-  --md-sys-color-outline: #76777b;
-  --md-sys-color-outline-variant: #c6c6ca;
-  --md-sys-color-primary: #17191c;
-  --md-sys-color-on-primary: #ffffff;
-  --md-sys-color-primary-container: #dfe2e6;
-  --md-sys-color-on-primary-container: #121416;
-  --md-sys-color-secondary: #5d5e62;
-  --md-sys-color-on-secondary: #ffffff;
-  --md-sys-color-secondary-container: #e2e2e6;
-  --md-sys-color-on-secondary-container: #191a1d;
-  --md-sys-color-tertiary: #984600;
-  --md-sys-color-on-tertiary: #ffffff;
-  --md-sys-color-tertiary-container: #ffdcc7;
-  --md-sys-color-on-tertiary-container: #321200;
-  --md-sys-color-error: #ba1a1a;
-  --md-sys-color-on-error: #ffffff;
-  --md-sys-color-error-container: #ffdad6;
-  --md-sys-color-on-error-container: #410002;
-  --sim-signal: #ff7a1a;
-  --sim-income: #187a5b;
-  --sim-income-container: #d4f7e8;
-  --sim-expense: #a33d32;
-  --sim-expense-container: #ffdad5;
-  --sim-warning: #7a5700;
-  --md-sys-shape-corner-extra-small: 4px;
+
+  /* Surfaces */
+  --sim-bg: #f7f7ee;
+  --sim-chrome: #f0f0e2;
+  --sim-panel: #fbfbf5;
+  --sim-panel-line: rgba(12, 44, 85, 0.09);
+  --sim-fill: #ededce;
+  --sim-fill-hover: #e6e6c3;
+  --sim-thumb: #fffffa;
+  --sim-sel: #efefdd;
+  --sim-line: #dcdcc4;
+  --sim-track: #e4e4ca;
+  --sim-outline: #7f8c98;
+  --sim-scrim: rgba(7, 26, 51, 0.45);
+  --sim-shadow: 0 1px 2px rgba(12, 44, 85, 0.06);
+  --sim-shadow-float: 0 0 0 1px rgba(12, 44, 85, 0.1), 0 18px 48px rgba(12, 44, 85, 0.18);
+
+  /* Ink */
+  --sim-text: #0c2c55;
+  --sim-text-2: #3f5269;
+  --sim-text-3: #5e6c7c;
+  --sim-faint: #b4bab2;
+  --sim-primary: #0c2c55;
+  --sim-primary-hover: #163a69;
+  --sim-on-primary: #f7f7ee;
+
+  /* Meaning */
+  --sim-income: #296374;
+  --sim-expense: var(--sim-text);
+  --sim-warn: #8a6a12;
+  --sim-over: #a8471e;
+  --sim-over-container: #f5e4d8;
+  --sim-on-over-container: #6b2a0e;
+  --sim-focus: #296374;
+  --sim-selection: #bfd6d4;
+
+  /* Charts: few → many */
+  --sim-bar: #0c2c55;
+  --sim-chart: #296374;
+  --sim-chart-soft: #bfd6d4;
+  --sim-heat-0: #ededce;
+  --sim-heat-1: #bfd6d4;
+  --sim-heat-2: #629fad;
+  --sim-heat-3: #296374;
+  --sim-heat-4: #0c2c55;
+  --sim-heat-fg-0: #0c2c55;
+  --sim-heat-fg-1: #0c2c55;
+  --sim-heat-fg-2: #0c2c55;
+  --sim-heat-fg-3: #f7f7ee;
+  --sim-heat-fg-4: #f7f7ee;
+  --sim-heat-dot-light: #a8471e;
+  --sim-heat-dot-dark: #e89a6c;
+  --sim-map-a: #e9eddc;
+  --sim-map-b: #dce5da;
+
+  /* Brand mark */
+  --sim-mark-1: #0c2c55;
+  --sim-mark-2: #296374;
+
+  /* Material roles used by the shared primitives, mapped onto the palette. */
+  --md-sys-color-background: var(--sim-bg);
+  --md-sys-color-on-background: var(--sim-text);
+  --md-sys-color-surface: var(--sim-bg);
+  --md-sys-color-surface-container-lowest: var(--sim-thumb);
+  --md-sys-color-surface-container-low: var(--sim-chrome);
+  --md-sys-color-surface-container: var(--sim-fill);
+  --md-sys-color-surface-container-high: var(--sim-panel);
+  --md-sys-color-surface-container-highest: var(--sim-track);
+  --md-sys-color-on-surface: var(--sim-text);
+  --md-sys-color-on-surface-variant: var(--sim-text-2);
+  --md-sys-color-outline: var(--sim-outline);
+  --md-sys-color-outline-variant: var(--sim-line);
+  --md-sys-color-primary: var(--sim-primary);
+  --md-sys-color-on-primary: var(--sim-on-primary);
+  --md-sys-color-primary-container: var(--sim-fill);
+  --md-sys-color-on-primary-container: var(--sim-text);
+  --md-sys-color-secondary-container: var(--sim-fill);
+  --md-sys-color-on-secondary-container: var(--sim-text);
+  --md-sys-color-tertiary: var(--sim-focus);
+  --md-sys-color-tertiary-container: var(--sim-selection);
+  --md-sys-color-on-tertiary-container: var(--sim-text);
+  --md-sys-color-error: var(--sim-over);
+  --md-sys-color-on-error: #fffffa;
+  --md-sys-color-error-container: var(--sim-over-container);
+  --md-sys-color-on-error-container: var(--sim-on-over-container);
+  --sim-selection-container: var(--sim-fill);
+  --sim-on-selection-container: var(--sim-text);
+
+  /* Shape: 12 px for controls, 20 px pills for chips, 14 px for floating layers. */
+  --md-sys-shape-corner-extra-small: 5px;
   --md-sys-shape-corner-small: 8px;
   --md-sys-shape-corner-medium: 12px;
-  --md-sys-shape-corner-large: 16px;
-  --md-sys-shape-corner-extra-large: 28px;
+  --md-sys-shape-corner-large: 14px;
+  --md-sys-shape-corner-extra-large: 20px;
   --md-sys-shape-corner-full: 999px;
-  --md-sys-elevation-1: 0 1px 2px rgba(26, 28, 30, 0.12), 0 1px 3px rgba(26, 28, 30, 0.08);
-  --md-sys-elevation-2: 0 2px 6px rgba(26, 28, 30, 0.13), 0 4px 12px rgba(26, 28, 30, 0.07);
-  --md-sys-elevation-3: 0 8px 24px rgba(26, 28, 30, 0.16), 0 2px 8px rgba(26, 28, 30, 0.08);
+  --md-sys-elevation-1: var(--sim-shadow);
+  --md-sys-elevation-2: 0 2px 8px rgba(12, 44, 85, 0.1);
+  --md-sys-elevation-3: var(--sim-shadow-float);
   --md-sys-motion-duration-short: 150ms;
   --md-sys-motion-duration-medium: 250ms;
   --md-sys-motion-duration-long: 400ms;
   --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Motion: quick feedback, a calm settle, and a little spring for small marks. */
+  --motion-fast: 140ms;
+  --motion-medium: 240ms;
+  --motion-slow: 420ms;
+  --motion-chart: 720ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --stagger: 28ms;
+
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -63,76 +129,88 @@
   --space-12: 48px;
   --font-sans:
     Inter, "Noto Sans TC", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
+    "PingFang TC", "Microsoft JhengHei", sans-serif;
   --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", ui-monospace, monospace;
 
-  /* Compatibility aliases while feature layouts migrate to M3 roles. */
-  --bg: var(--md-sys-color-background);
-  --surface: var(--md-sys-color-surface-container-lowest);
-  --surface-raised: var(--md-sys-color-surface-container-lowest);
-  --surface-subtle: var(--md-sys-color-surface-container);
-  --text: var(--md-sys-color-on-surface);
-  --text-muted: var(--md-sys-color-on-surface-variant);
-  --border: var(--md-sys-color-outline-variant);
-  --focus: var(--md-sys-color-tertiary);
-  --brand: var(--md-sys-color-primary);
-  --brand-hover: #2a2c30;
-  --brand-soft: var(--md-sys-color-primary-container);
+  /* Compatibility aliases for feature styles. */
+  --bg: var(--sim-bg);
+  --surface: var(--sim-panel);
+  --surface-raised: var(--sim-thumb);
+  --surface-subtle: var(--sim-fill);
+  --text: var(--sim-text);
+  --text-muted: var(--sim-text-3);
+  --border: var(--sim-line);
+  --focus: var(--sim-focus);
+  --brand: var(--sim-primary);
+  --brand-hover: var(--sim-primary-hover);
+  --brand-soft: var(--sim-fill);
   --income: var(--sim-income);
-  --income-soft: var(--sim-income-container);
   --expense: var(--sim-expense);
-  --expense-soft: var(--sim-expense-container);
-  --danger: var(--md-sys-color-error);
-  --warning: var(--sim-warning);
-  --shadow: var(--md-sys-elevation-3);
+  --danger: var(--sim-over);
+  --warning: var(--sim-warn);
+  --shadow: var(--sim-shadow-float);
   --radius-sm: var(--md-sys-shape-corner-small);
-  --radius-md: var(--md-sys-shape-corner-large);
+  --radius-md: var(--md-sys-shape-corner-medium);
   --radius-lg: var(--md-sys-shape-corner-extra-large);
   font-family: var(--font-sans);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --md-sys-color-background: #0f1113;
-  --md-sys-color-on-background: #e3e2df;
-  --md-sys-color-surface: #0f1113;
-  --md-sys-color-surface-dim: #0f1113;
-  --md-sys-color-surface-bright: #35373a;
-  --md-sys-color-surface-container-lowest: #090b0d;
-  --md-sys-color-surface-container-low: #17191b;
-  --md-sys-color-surface-container: #1b1d1f;
-  --md-sys-color-surface-container-high: #252729;
-  --md-sys-color-surface-container-highest: #303033;
-  --md-sys-color-on-surface: #e3e2df;
-  --md-sys-color-on-surface-variant: #c6c6ca;
-  --md-sys-color-inverse-surface: #e3e2df;
-  --md-sys-color-inverse-on-surface: #303033;
-  --md-sys-color-inverse-primary: #5d5e62;
-  --md-sys-color-outline: #909195;
-  --md-sys-color-outline-variant: #45474b;
-  --md-sys-color-primary: #f0f0ed;
-  --md-sys-color-on-primary: #1b1c1f;
-  --md-sys-color-primary-container: #3f4144;
-  --md-sys-color-on-primary-container: #e2e2e6;
-  --md-sys-color-secondary: #c6c6ca;
-  --md-sys-color-on-secondary: #303034;
-  --md-sys-color-secondary-container: #47474b;
-  --md-sys-color-on-secondary-container: #e2e2e6;
-  --md-sys-color-tertiary: #ffb786;
-  --md-sys-color-on-tertiary: #512400;
-  --md-sys-color-tertiary-container: #733400;
-  --md-sys-color-on-tertiary-container: #ffdcc7;
-  --md-sys-color-error: #ffb4ab;
-  --md-sys-color-on-error: #690005;
-  --md-sys-color-error-container: #93000a;
-  --md-sys-color-on-error-container: #ffdad6;
-  --sim-signal: #ff8a3d;
-  --sim-income: #7edbb7;
-  --sim-income-container: #123d31;
-  --sim-expense: #ffb4aa;
-  --sim-expense-container: #55201a;
-  --sim-warning: #e8c36b;
-  --brand-hover: #ffffff;
+
+  --sim-bg: #071a33;
+  --sim-chrome: #06152a;
+  --sim-panel: #0a2140;
+  --sim-panel-line: rgba(237, 237, 206, 0.08);
+  --sim-fill: #102b4e;
+  --sim-fill-hover: #163663;
+  --sim-thumb: #1e4170;
+  --sim-sel: #102b4e;
+  --sim-line: rgba(237, 237, 206, 0.13);
+  --sim-track: #163663;
+  --sim-outline: #5a7290;
+  --sim-scrim: rgba(3, 10, 22, 0.6);
+  --sim-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --sim-shadow-float: 0 0 0 1px rgba(237, 237, 206, 0.14), 0 24px 60px rgba(0, 0, 0, 0.45);
+
+  --sim-text: #ededce;
+  --sim-text-2: #b8c4cc;
+  --sim-text-3: #8d9daa;
+  --sim-faint: #3a5273;
+  --sim-primary: #ededce;
+  --sim-primary-hover: #ffffe6;
+  --sim-on-primary: #0c2c55;
+
+  --sim-income: #629fad;
+  --sim-warn: #d9b45a;
+  --sim-over: #e89a6c;
+  --sim-over-container: #4a2414;
+  --sim-on-over-container: #f6d3be;
+  --sim-focus: #629fad;
+  --sim-selection: #1d4a63;
+
+  --sim-bar: #ededce;
+  --sim-chart: #629fad;
+  --sim-chart-soft: #1d4a63;
+  --sim-heat-0: #102b4e;
+  --sim-heat-1: #1d4a63;
+  --sim-heat-2: #296374;
+  --sim-heat-3: #629fad;
+  --sim-heat-4: #d3dcc8;
+  --sim-heat-fg-0: #ededce;
+  --sim-heat-fg-1: #ededce;
+  --sim-heat-fg-2: #ededce;
+  --sim-heat-fg-3: #0c2c55;
+  --sim-heat-fg-4: #0c2c55;
+  --sim-heat-dot-light: #e89a6c;
+  --sim-heat-dot-dark: #a8471e;
+  --sim-map-a: #0e2a4a;
+  --sim-map-b: #123556;
+
+  --sim-mark-1: #ededce;
+  --sim-mark-2: #629fad;
+
+  --md-sys-color-on-error: #0c2c55;
 }
 
 @media (prefers-color-scheme: dark) {

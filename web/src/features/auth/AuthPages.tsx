@@ -4,6 +4,7 @@ import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, errorMessage, setCSRFToken } from "../../api/client";
 import type { Meta, Session } from "../../api/types";
 import { Button, CheckboxField, TextField } from "../../components/ui";
+import { BrandMark } from "../../components/Brand";
 import { LanguageSwitcher } from "../../components/LanguageSwitcher";
 import { CurrencyField } from "../../components/CurrencyField";
 import { useI18n } from "../../i18n";
@@ -14,15 +15,8 @@ type AuthResult = { authenticated: true; expiresAt: string; csrfToken: string };
 function Brand() {
   return (
     <div className={styles.brand}>
-      <img
-        className={styles.brandMark}
-        src="/icons/pwa-192x192.png"
-        alt=""
-        width="42"
-        height="42"
-        aria-hidden="true"
-      />
-      <span className={styles.brandName}>SIMFIMENT</span>
+      <BrandMark height={26} />
+      <span className={styles.brandName}>simfiment</span>
     </div>
   );
 }

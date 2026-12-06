@@ -1,31 +1,26 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "../../api/client";
-import type {
-  Category,
-  Kind,
-  RecurringOccurrence,
-  RecurringPreview,
-  RecurringRule,
-  Settings,
-} from "../../api/types";
+import { Link } from "react-router-dom";
+import type { Category, Kind, RecurringRule, Settings } from "../../api/types";
 import { MoneyText } from "../../components/MoneyText";
 import { EmptyState, ErrorState, PageLoading } from "../../components/States";
 import { useToast } from "../../components/Toast/ToastProvider";
+import { PageHeader } from "../../components/PageHeader";
 import {
   ActionMenu,
   AdaptiveModal,
   Button,
-  Card,
   CategoryIcon,
-  Chip,
   Icon,
   NumericField,
   SegmentedControl,
   SelectField,
   TextField,
 } from "../../components/ui";
-import { addDays, todayInTimezone, zonedLocalToISO } from "../../lib/date";
+import { todayInTimezone } from "../../lib/date";
+import { usePendingOccurrences } from "../inbox/useInbox";
+import { refreshRecurring } from "./OccurrenceActions";
 import { currencySymbol, majorToMinor, minorToMajorInput, moneyInputBounds } from "../../lib/money";
 import { useI18n } from "../../i18n";
 import styles from "../../styles/ui.module.css";
@@ -40,7 +35,6 @@ type RuleForm = {
   interval: string;
   startOn: string;
 };
-type OccurrenceForm = { amount: string; categoryId?: number; title: string; occurredAt: string };
 
 export function RecurringPage({ settings }: { settings: Settings }) {
   const queryClient = useQueryClient();
@@ -62,30 +56,11 @@ export function RecurringPage({ settings }: { settings: Settings }) {
   });
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<RecurringRule>();
-  const [editingOccurrence, setEditingOccurrence] = useState<RecurringOccurrence>();
-  const [occurrenceForm, setOccurrenceForm] = useState<OccurrenceForm>({
-    amount: "",
-    title: "",
-    occurredAt: "",
-  });
   const [form, setForm] = useState<RuleForm>(emptyRule);
   const rules = useQuery({
     queryKey: ["recurring-rules"],
     queryFn: ({ signal }) =>
       api.get<RecurringRule[]>("/api/v1/recurring-rules?includeArchived=false", signal),
-  });
-  const pending = useQuery({
-    queryKey: ["recurring-occurrences", "pending"],
-    queryFn: ({ signal }) =>
-      api.get<RecurringOccurrence[]>("/api/v1/recurring-occurrences?status=pending", signal),
-  });
-  const preview = useQuery({
-    queryKey: ["recurring-preview", today, addDays(today, 31)],
-    queryFn: ({ signal }) =>
-      api.get<RecurringPreview[]>(
-        `/api/v1/recurring-preview?from=${today}&to=${addDays(today, 31)}`,
-        signal,
-      ),
   });
   const categories = useQuery({
     queryKey: ["categories", form.kind],
@@ -93,23 +68,8 @@ export function RecurringPage({ settings }: { settings: Settings }) {
       api.get<Category[]>(`/api/v1/categories?kind=${form.kind}&includeArchived=false`, signal),
     enabled: showForm,
   });
-  const occurrenceCategories = useQuery({
-    queryKey: ["categories", editingOccurrence?.kind],
-    queryFn: ({ signal }) =>
-      api.get<Category[]>(
-        `/api/v1/categories?kind=${editingOccurrence?.kind}&includeArchived=false`,
-        signal,
-      ),
-    enabled: Boolean(editingOccurrence),
-  });
-  const refresh = async () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["recurring-rules"] }),
-      queryClient.invalidateQueries({ queryKey: ["recurring-occurrences"] }),
-      queryClient.invalidateQueries({ queryKey: ["recurring-preview"] }),
-      queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
-      queryClient.invalidateQueries({ queryKey: ["transactions"] }),
-    ]);
+  const pending = usePendingOccurrences();
+  const refresh = () => refreshRecurring(queryClient);
   const saveRule = useMutation({
     mutationFn: () => {
       const body = {
@@ -134,22 +94,6 @@ export function RecurringPage({ settings }: { settings: Settings }) {
       showToast({
         message: wasEditing ? messages.recurring.ruleUpdated : messages.recurring.ruleCreated,
       });
-    },
-  });
-  const confirm = useMutation({
-    mutationFn: ({ id, override }: { id: number; override: Record<string, unknown> }) =>
-      api.post(`/api/v1/recurring-occurrences/${id}/confirm`, override),
-    onSuccess: async () => {
-      await refresh();
-      setEditingOccurrence(undefined);
-      showToast({ message: messages.recurring.occurrenceConfirmed });
-    },
-  });
-  const skip = useMutation({
-    mutationFn: (id: number) => api.post(`/api/v1/recurring-occurrences/${id}/skip`, {}),
-    onSuccess: async () => {
-      await refresh();
-      showToast({ message: messages.recurring.occurrenceSkipped });
     },
   });
   const stateRule = useMutation({
@@ -178,34 +122,15 @@ export function RecurringPage({ settings }: { settings: Settings }) {
     setShowForm(true);
   }
 
-  function beginOccurrenceEdit(item: RecurringOccurrence) {
-    setEditingOccurrence(item);
-    setOccurrenceForm({
-      amount: minorToMajorInput(item.amountMinor, settings.currencyExponent),
-      categoryId: item.category.id,
-      title: item.title,
-      occurredAt: `${item.scheduledOn}T12:00`,
-    });
-  }
-
-  if (rules.isPending || pending.isPending || preview.isPending) return <PageLoading />;
+  if (rules.isPending) return <PageLoading />;
   if (rules.isError) return <ErrorState error={rules.error} onRetry={() => void rules.refetch()} />;
-  if (pending.isError)
-    return <ErrorState error={pending.error} onRetry={() => void pending.refetch()} />;
-  if (preview.isError)
-    return <ErrorState error={preview.error} onRetry={() => void preview.refetch()} />;
 
   const categoryOptions = (categories.data ?? []).map((item) => ({
     value: String(item.id),
     label: item.name,
   }));
-  const occurrenceCategoryOptions = (occurrenceCategories.data ?? []).map((item) => ({
-    value: String(item.id),
-    label: item.name,
-  }));
   const amountBounds = moneyInputBounds(settings.currencyExponent);
   const ruleAmountMinor = majorToMinor(form.amount, settings.currencyExponent);
-  const occurrenceAmountMinor = majorToMinor(occurrenceForm.amount, settings.currencyExponent);
   const amountError = (value: string, minor: number | undefined) =>
     value && minor === undefined
       ? messages.common.invalidAmountForCurrency(settings.currencyCode, settings.currencyExponent)
@@ -213,20 +138,25 @@ export function RecurringPage({ settings }: { settings: Settings }) {
 
   return (
     <>
-      <header className={styles.pageHeader}>
-        <div>
-          <p className={styles.eyebrow}>{messages.recurring.eyebrow}</p>
-          <h1>{messages.recurring.title}</h1>
-          <p>{messages.recurring.intro}</p>
-        </div>
-        <Button type="button" onClick={beginNewRule}>
-          <Icon name="add" size={20} />
-          {messages.recurring.newRule}
-        </Button>
-      </header>
-      {skip.error || stateRule.error ? (
-        <p className={styles.formError}>{errorMessage(skip.error || stateRule.error)}</p>
+      <PageHeader
+        title={messages.nav.recurringRules}
+        description={messages.recurring.ruleDescription}
+        record={false}
+        actions={
+          <Button type="button" size="small" onClick={beginNewRule}>
+            <Icon name="add" size={18} />
+            {messages.recurring.newRule}
+          </Button>
+        }
+      />
+      {pending.data?.length ? (
+        <p className={styles.notice}>
+          <Link to="/inbox">
+            {messages.command.confirmRecurring(pending.data.length)} → {messages.nav.inbox}
+          </Link>
+        </p>
       ) : null}
+      {stateRule.error ? <p className={styles.formError}>{errorMessage(stateRule.error)}</p> : null}
 
       <AdaptiveModal
         open={showForm}
@@ -326,159 +256,12 @@ export function RecurringPage({ settings }: { settings: Settings }) {
         </form>
       </AdaptiveModal>
 
-      <AdaptiveModal
-        open={Boolean(editingOccurrence)}
-        onOpenChange={(open) => {
-          if (!open) setEditingOccurrence(undefined);
-        }}
-        title={messages.recurring.adjustOccurrence}
-        description={messages.recurring.adjustDescription}
-      >
-        {editingOccurrence ? (
-          <form
-            className={styles.form}
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!occurrenceAmountMinor) return;
-              confirm.mutate({
-                id: editingOccurrence.id,
-                override: {
-                  clientRequestId: crypto.randomUUID(),
-                  amountMinor: occurrenceAmountMinor,
-                  categoryId: occurrenceForm.categoryId,
-                  title: occurrenceForm.title,
-                  occurredAt: zonedLocalToISO(occurrenceForm.occurredAt, settings.timezone),
-                },
-              });
-            }}
-          >
-            <NumericField
-              label={messages.common.amount}
-              value={occurrenceForm.amount}
-              onValueChange={(amount) => setOccurrenceForm((value) => ({ ...value, amount }))}
-              prefix={currencySymbol(locale, settings.currencyCode)}
-              min={amountBounds.min}
-              max={amountBounds.max}
-              step={amountBounds.step}
-              fractionDigits={settings.currencyExponent}
-              required
-              error={amountError(occurrenceForm.amount, occurrenceAmountMinor)}
-              amount
-            />
-            <SelectField
-              label={messages.common.category}
-              value={occurrenceForm.categoryId ? String(occurrenceForm.categoryId) : ""}
-              onValueChange={(value) =>
-                setOccurrenceForm((current) => ({
-                  ...current,
-                  categoryId: Number(value) || undefined,
-                }))
-              }
-              options={occurrenceCategoryOptions}
-              required
-              disabled={occurrenceCategories.isPending}
-            />
-            <TextField
-              label={messages.common.optionalTitle}
-              value={occurrenceForm.title}
-              maxLength={80}
-              onChange={(event) =>
-                setOccurrenceForm((value) => ({ ...value, title: event.target.value }))
-              }
-            />
-            <TextField
-              label={messages.recurring.occurredAt}
-              type="datetime-local"
-              value={occurrenceForm.occurredAt}
-              onChange={(event) =>
-                setOccurrenceForm((value) => ({ ...value, occurredAt: event.target.value }))
-              }
-              required
-            />
-            {confirm.error ? (
-              <p className={styles.formError}>{errorMessage(confirm.error)}</p>
-            ) : null}
-            <div className={styles.stickyAction}>
-              <Button
-                fullWidth
-                type="submit"
-                loading={confirm.isPending}
-                disabled={!occurrenceForm.categoryId || occurrenceAmountMinor === undefined}
-              >
-                {messages.recurring.adjustAndConfirm}
-              </Button>
-            </div>
-          </form>
-        ) : null}
-      </AdaptiveModal>
-
-      <section className={styles.section}>
-        <div className={styles.sectionTitle}>
-          <h2>{messages.recurring.needsConfirmation}</h2>
-          <Chip>{messages.recurring.itemCount(pending.data.length)}</Chip>
-        </div>
-        {pending.data.length ? (
-          <Card padded={false}>
-            {pending.data.map((item) => (
-              <div key={item.id} className={styles.occurrenceRow}>
-                <span className={styles.rowCategoryIcon}>
-                  <CategoryIcon iconKey={item.category.iconKey} width={22} height={22} />
-                </span>
-                <div className={styles.rowGrow}>
-                  <strong>{item.title || item.category.name}</strong>
-                  <small>
-                    {item.scheduledOn} · {item.category.name}
-                  </small>
-                </div>
-                <MoneyText
-                  amount={item.amountMinor}
-                  currency={item.currencyCode}
-                  exponent={settings.currencyExponent}
-                  kind={item.kind}
-                />
-                <div className={styles.actions}>
-                  <Button
-                    size="small"
-                    type="button"
-                    loading={confirm.isPending}
-                    onClick={() => confirm.mutate({ id: item.id, override: {} })}
-                  >
-                    {messages.recurring.confirm}
-                  </Button>
-                  <ActionMenu
-                    items={[
-                      {
-                        label: messages.recurring.adjustOccurrence,
-                        icon: "edit",
-                        disabled: confirm.isPending,
-                        onSelect: () => beginOccurrenceEdit(item),
-                      },
-                      {
-                        label: messages.recurring.skipOccurrence,
-                        icon: "close",
-                        danger: true,
-                        disabled: skip.isPending,
-                        onSelect: () => skip.mutate(item.id),
-                      },
-                    ]}
-                  />
-                </div>
-              </div>
-            ))}
-          </Card>
-        ) : (
-          <EmptyState title={messages.recurring.emptyPendingTitle}>
-            {messages.recurring.emptyPendingBody}
-          </EmptyState>
-        )}
-      </section>
-
       <section className={styles.section}>
         <div className={styles.sectionTitle}>
           <h2>{messages.recurring.rules}</h2>
         </div>
         {rules.data.length ? (
-          <Card padded={false}>
+          <div className={styles.list}>
             {rules.data.map((rule) => (
               <div key={rule.id} className={styles.ruleRow}>
                 <span className={styles.rowCategoryIcon}>
@@ -534,7 +317,7 @@ export function RecurringPage({ settings }: { settings: Settings }) {
                 />
               </div>
             ))}
-          </Card>
+          </div>
         ) : (
           <EmptyState
             title={messages.recurring.emptyRulesTitle}
@@ -546,43 +329,6 @@ export function RecurringPage({ settings }: { settings: Settings }) {
             }
           >
             {messages.recurring.emptyRulesBody}
-          </EmptyState>
-        )}
-      </section>
-
-      <section className={styles.section}>
-        <div className={styles.sectionTitle}>
-          <h2>{messages.recurring.nextThirtyDays}</h2>
-        </div>
-        {preview.data.length ? (
-          <Card className={styles.list} padded={false}>
-            {preview.data.map((item, index) => (
-              <div
-                className={styles.transactionRow}
-                key={`${item.ruleId}-${item.scheduledOn}-${index}`}
-              >
-                <span className={styles.rowCategoryIcon}>
-                  <CategoryIcon iconKey={item.category.iconKey} width={22} height={22} />
-                </span>
-                <span className={styles.rowMain}>
-                  <span className={styles.rowTitle}>{item.title || item.category.name}</span>
-                  <span className={styles.rowMeta}>
-                    {messages.recurring.previewMeta(item.scheduledOn)}
-                  </span>
-                </span>
-                <MoneyText
-                  className={styles.rowAmount}
-                  amount={item.amountMinor}
-                  currency={item.currencyCode}
-                  exponent={settings.currencyExponent}
-                  kind={item.kind}
-                />
-              </div>
-            ))}
-          </Card>
-        ) : (
-          <EmptyState title={messages.recurring.emptyPreviewTitle}>
-            {messages.recurring.emptyPreviewBody}
           </EmptyState>
         )}
       </section>

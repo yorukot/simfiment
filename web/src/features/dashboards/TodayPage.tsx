@@ -1,42 +1,56 @@
 import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../api/client";
-import type { DailyDashboard, Meta, Session, Transaction } from "../../api/types";
+import type { BudgetDay, DailyDashboard, Meta, Session, Transaction } from "../../api/types";
 import { saveTodayStartupSnapshot } from "../../app/startupSnapshot";
+import { useShell } from "../../app/shellContext";
+import { HeroMoney } from "../../components/MoneyText";
+import { PageHeader } from "../../components/PageHeader";
 import { EmptyState, ErrorState, PageLoading } from "../../components/States";
-import { addDays, formatDate, todayInTimezone } from "../../lib/date";
+import { addDays, todayInTimezone } from "../../lib/date";
+import { cssVars } from "../../lib/cssVars";
+import { formatMinorBare } from "../../lib/money";
 import { TransactionRow } from "../transactions/TransactionRow";
+import { budgetForDay, useBudgets } from "../budgets/BudgetBalance";
 import { CategoryBars, Summary } from "./DashboardParts";
-import { Button, Card, Chip, Icon, IconButton } from "../../components/ui";
+import { Button, Icon } from "../../components/ui";
 import { useI18n } from "../../i18n";
 import styles from "../../styles/ui.module.css";
 
-export function TodayPage({
-  session,
-  meta,
-  onAdd,
-}: {
-  session: Session;
-  meta: Meta;
-  onAdd: () => void;
-}) {
+/** Which way the last step went, so the new day slides in from that side. */
+export type Step = "previous" | "next";
+
+export function TodayPage({ session, meta }: { session: Session; meta: Meta }) {
   const { locale, messages } = useI18n();
+  const shell = useShell();
   const params = useParams();
   const navigate = useNavigate();
+  const step = (useLocation().state as { step?: Step } | null)?.step;
   const settings = session.settings;
   const today = todayInTimezone(settings.timezone);
   const date = params.date ?? today;
-  const fullDateLabel = formatDate(date, locale);
-  const compactDateLabel = new Intl.DateTimeFormat(locale, {
-    year: "numeric",
+  const isToday = date === today;
+  const day = new Date(`${date}T12:00:00Z`);
+  const shortDate = new Intl.DateTimeFormat(locale, {
     month: "long",
     day: "numeric",
     timeZone: "UTC",
-  }).format(new Date(`${date}T12:00:00Z`));
+  }).format(day);
+  const weekday = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(
+    day,
+  );
+  const fullDate = new Intl.DateTimeFormat(locale, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+    timeZone: "UTC",
+  }).format(day);
   const dashboard = useQuery({
     queryKey: ["dashboard", "day", date],
     queryFn: ({ signal }) => api.get<DailyDashboard>(`/api/v1/dashboards/day?date=${date}`, signal),
+    placeholderData: keepPreviousData,
   });
   const transactions = useQuery({
     queryKey: ["transactions", { from: date, to: addDays(date, 1) }],
@@ -45,9 +59,11 @@ export function TodayPage({
         `/api/v1/transactions?from=${date}&to=${addDays(date, 1)}&limit=200`,
         signal,
       ),
+    placeholderData: keepPreviousData,
   });
+  const budgets = useBudgets(date.slice(0, 7), Boolean(session.csrfToken));
   useEffect(() => {
-    if (!dashboard.data || !transactions.data) return;
+    if (!dashboard.data || !transactions.data || dashboard.isPlaceholderData) return;
     saveTodayStartupSnapshot({
       meta,
       session,
@@ -55,8 +71,9 @@ export function TodayPage({
       dashboard: dashboard.data,
       transactions: transactions.data,
     });
-  }, [dashboard.data, date, meta, session, transactions.data]);
-  const go = (value: string) => navigate(value === today ? "/today" : `/day/${value}`);
+  }, [dashboard.data, dashboard.isPlaceholderData, date, meta, session, transactions.data]);
+  const go = (value: string, direction: Step) =>
+    navigate(value === today ? "/today" : `/day/${value}`, { state: { step: direction } });
   if (dashboard.isPending || transactions.isPending) return <PageLoading />;
   if (dashboard.isError && !dashboard.data)
     return <ErrorState error={dashboard.error} onRetry={() => void dashboard.refetch()} />;
@@ -64,6 +81,10 @@ export function TodayPage({
     return <ErrorState error={transactions.error} onRetry={() => void transactions.refetch()} />;
   if (!dashboard.data || !transactions.data) return <PageLoading />;
   const backgroundError = session.csrfToken ? dashboard.error || transactions.error : undefined;
+  const stale = dashboard.isPlaceholderData || transactions.isPlaceholderData;
+  const currency = dashboard.data.currencyCode;
+  const exponent = settings.currencyExponent;
+  const budget = budgets.data ? budgetForDay(budgets.data.items, date) : undefined;
   return (
     <>
       {backgroundError ? (
@@ -79,103 +100,165 @@ export function TodayPage({
           </Button>
         </div>
       ) : null}
-      <header className={styles.pageHeader}>
-        <div>
-          <p className={styles.eyebrow}>
-            {date === today ? messages.nav.today : messages.dashboard.dailySummary}
-          </p>
-          <h1 aria-label={fullDateLabel}>
-            <span className={styles.wideDate} aria-hidden="true">
-              {fullDateLabel}
-            </span>
-            <span className={styles.compactDate} aria-hidden="true">
-              {compactDateLabel}
-            </span>
-          </h1>
-          <p>
-            <Chip>{messages.common.transactionCount(dashboard.data.totals.transactionCount)}</Chip>
-          </p>
-        </div>
-        <Button type="button" onClick={onAdd}>
-          <Icon name="add" size={20} />
-          {messages.dashboard.recordCompact}
-        </Button>
-      </header>
-      <div className={styles.dateNavigator} aria-label={messages.dashboard.dateNavigation}>
-        <IconButton
-          variant="outlined"
-          icon="chevronLeft"
-          label={messages.dashboard.previousDay}
-          onClick={() => go(addDays(date, -1))}
-        />
-        {date !== today ? (
-          <Button variant="outlined" type="button" onClick={() => go(today)}>
-            {messages.dashboard.backToToday}
-          </Button>
-        ) : (
-          <Chip>{messages.nav.today}</Chip>
-        )}
-        <IconButton
-          variant="outlined"
-          icon="chevronRight"
-          label={messages.dashboard.nextDay}
-          onClick={() => go(addDays(date, 1))}
-        />
-      </div>
-      <section className={styles.section}>
-        <Summary
-          totals={dashboard.data.totals}
-          currency={dashboard.data.currencyCode}
-          exponent={settings.currencyExponent}
-        />
-      </section>
-      <section className={styles.section}>
-        <div className={styles.sectionTitle}>
-          <h2>{messages.dashboard.transactions}</h2>
-        </div>
-        {transactions.data.length ? (
-          <Card className={styles.list} padded={false}>
-            {transactions.data.map((item) => (
-              <TransactionRow
-                key={item.id}
-                transaction={item}
-                timezone={settings.timezone}
-                currencyExponent={settings.currencyExponent}
-              />
-            ))}
-          </Card>
-        ) : (
-          <EmptyState
-            title={messages.dashboard.emptyDayTitle}
-            action={
-              <Button type="button" onClick={onAdd}>
-                <Icon name="add" size={20} />
-                {messages.nav.recordTransaction}
-              </Button>
-            }
+      <PageHeader
+        title={isToday ? messages.nav.today : shortDate}
+        titleLabel={isToday ? undefined : fullDate}
+        meta={isToday ? `${shortDate} ${weekday}` : weekday}
+        previous={{
+          label: messages.dashboard.previousDay,
+          onClick: () => go(addDays(date, -1), "previous"),
+        }}
+        next={{
+          label: messages.dashboard.nextDay,
+          onClick: () => go(addDays(date, 1), "next"),
+          disabled: isToday,
+        }}
+        actions={
+          !isToday ? (
+            <Link className={styles.quietLink} to="/today">
+              {messages.dashboard.backToToday}
+            </Link>
+          ) : null
+        }
+      />
+      <div
+        className={`${styles.pageBody} ${stale ? styles.stale : ""}`}
+        key={date}
+        data-step={step}
+      >
+        <div className={styles.heroRow}>
+          <section
+            className={styles.hero}
+            aria-label={budget ? messages.dashboard.canSpendToday : messages.dashboard.spentToday}
           >
-            {messages.dashboard.emptyDayBody}
-          </EmptyState>
-        )}
-      </section>
-      {dashboard.data.expenseCategories.length ? (
+            {budget ? (
+              <DailyBudget day={budget.day} currency={currency} exponent={exponent} />
+            ) : (
+              <>
+                <span className={styles.heroLabel}>
+                  {isToday ? messages.dashboard.spentToday : messages.dashboard.spentOnDay}
+                </span>
+                <HeroMoney
+                  amount={dashboard.data.totals.expenseMinor}
+                  currency={currency}
+                  exponent={exponent}
+                />
+                {budgets.data && !budgets.data.items.length ? (
+                  <Link className={styles.heroNote} to="/budgets">
+                    {messages.dashboard.setBudgetHint}
+                  </Link>
+                ) : null}
+              </>
+            )}
+          </section>
+          <Summary totals={dashboard.data.totals} currency={currency} exponent={exponent} />
+        </div>
         <section className={styles.section}>
           <div className={styles.sectionTitle}>
-            <h2>{messages.dashboard.expenseDistributionToday}</h2>
+            <h2>{messages.dashboard.transactions}</h2>
+            <span className={styles.sectionCount}>
+              {messages.common.transactionCount(dashboard.data.totals.transactionCount)}
+            </span>
           </div>
-          <CategoryBars
-            items={dashboard.data.expenseCategories}
-            currency={dashboard.data.currencyCode}
-            exponent={settings.currencyExponent}
-            kind="expense"
-          />
+          {transactions.data.length ? (
+            <div className={styles.list}>
+              {transactions.data.map((item, index) => (
+                <div
+                  className={styles.listItem}
+                  key={item.id}
+                  style={cssVars({ "--i": Math.min(index, 12) })}
+                >
+                  <TransactionRow
+                    transaction={item}
+                    timezone={settings.timezone}
+                    currencyExponent={exponent}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState
+              title={messages.dashboard.emptyDayTitle}
+              action={
+                shell.readOnly ? null : (
+                  <Button type="button" onClick={shell.openEntry}>
+                    <Icon name="add" size={20} />
+                    {messages.nav.recordTransaction}
+                  </Button>
+                )
+              }
+            >
+              {messages.dashboard.emptyDayBody}
+            </EmptyState>
+          )}
         </section>
-      ) : null}
-      {date !== today ? (
-        <p className={styles.hint} style={{ marginTop: 20 }}>
-          <Link to="/today">{messages.dashboard.backToToday}</Link>
-        </p>
-      ) : null}
+        {dashboard.data.expenseCategories.length ? (
+          <section className={styles.section}>
+            <div className={styles.sectionTitle}>
+              <h2>{messages.dashboard.expenseDistributionToday}</h2>
+            </div>
+            <CategoryBars
+              items={dashboard.data.expenseCategories}
+              currency={currency}
+              exponent={exponent}
+              kind="expense"
+            />
+          </section>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/** “Left to spend today”: the day's allowance plus what carried over, minus what is spent. */
+export function DailyBudget({
+  day,
+  currency,
+  exponent,
+}: {
+  day: BudgetDay;
+  currency: string;
+  exponent: number;
+}) {
+  const { locale, messages } = useI18n();
+  const m = messages.dashboard;
+  const available = day.availableMinor;
+  const base = available + day.expenseMinor;
+  const carry = available - day.allocationMinor + day.expenseMinor;
+  const usedPercent =
+    base > 0
+      ? Math.min(100, Math.round((day.expenseMinor / base) * 100))
+      : day.expenseMinor
+        ? 100
+        : 0;
+  const leftPercent = 100 - usedPercent;
+  const format = (value: number) => formatMinorBare(Math.abs(value), exponent, locale);
+  const tone = available < 0 ? styles.overText : leftPercent <= 20 ? styles.warnText : "";
+  return (
+    <>
+      <span className={styles.heroLabel}>{available < 0 ? m.overToday : m.canSpendToday}</span>
+      <div className={styles.heroFigure}>
+        <HeroMoney amount={available} currency={currency} exponent={exponent} />
+        <span className={`${styles.heroBadge} ${tone}`}>
+          {available < 0 ? m.overBy(format(available)) : m.leftPercent(leftPercent)}
+        </span>
+      </div>
+      <div
+        className={styles.progress}
+        role="img"
+        aria-label={m.usedShare(usedPercent)}
+        style={cssVars({ "--value": `${usedPercent}%` })}
+      >
+        <span className={available < 0 ? styles.progressOver : undefined} />
+      </div>
+      <span className={styles.heroNote}>
+        {m.budgetFormula(
+          format(day.allocationMinor),
+          format(carry),
+          format(day.expenseMinor),
+          carry >= 0,
+        )}
+      </span>
     </>
   );
 }

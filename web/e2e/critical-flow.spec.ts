@@ -5,7 +5,18 @@ import { readFile } from "node:fs/promises";
 const originalPassword = "playwright 測試密碼 1234";
 const replacementPassword = "playwright 新測試密碼 5678";
 
+/** Waits for entrance animations, so checks see the settled page rather than a mid-fade frame. */
+async function settleAnimations(page: Page) {
+  await page.evaluate(async () => {
+    const finite = document
+      .getAnimations()
+      .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.all(finite.map((animation) => animation.finished.catch(() => undefined)));
+  });
+}
+
 async function expectAccessible(page: Page) {
+  await settleAnimations(page);
   const results = await new AxeBuilder({ page }).analyze();
   expect(
     results.violations,
@@ -44,6 +55,11 @@ async function openEntry(page: Page) {
   expect(focusLayout).toEqual({ contained: true, outlineStyle: "none" });
 }
 
+async function fillTitle(page: Page, title: string) {
+  await page.getByRole("button", { name: "標題", exact: true }).click();
+  await page.getByLabel(/標題/).fill(title);
+}
+
 async function selectOption(page: Page, label: string, option: string) {
   await page.getByRole("combobox", { name: label }).click();
   await page.getByRole("option", { name: option, exact: true }).click();
@@ -57,7 +73,7 @@ async function saveTransaction(
   if (input.income) await page.getByRole("button", { name: "收入" }).click();
   await page.getByRole("textbox", { name: /金額/ }).fill(input.amount);
   await page.getByRole("button", { name: input.category, exact: true }).click();
-  if (input.title) await page.getByLabel(/標題/).fill(input.title);
+  if (input.title) await fillTitle(page, input.title);
   await page.getByRole("button", { name: input.income ? "儲存收入" : "儲存支出" }).click();
   await expect(page.getByRole("heading", { name: "記錄交易" })).toBeHidden();
 }
@@ -77,8 +93,8 @@ test("fresh-install finance workflow", async ({ page }) => {
     short_name: "Simfiment",
     display: "standalone",
     start_url: "/entry",
-    background_color: "#0f1113",
-    theme_color: "#0f1113",
+    background_color: "#071a33",
+    theme_color: "#071a33",
     icons: expect.arrayContaining([
       expect.objectContaining({ sizes: "192x192", purpose: "any" }),
       expect.objectContaining({ sizes: "512x512", purpose: "maskable" }),
@@ -97,12 +113,14 @@ test("fresh-install finance workflow", async ({ page }) => {
   await expect(page.getByRole("button", { name: "帳本幣別" })).toContainText("TWD");
   await page.getByRole("button", { name: "完成設定" }).click();
   await expect(page).toHaveURL(/\/entry$/);
+  await expect(page.getByRole("navigation", { name: "主要導覽" })).toBeVisible();
   await page.getByRole("link", { name: "今天", exact: true }).click();
-  await expect(page.getByRole("heading", { name: /年.*月.*日/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "今天", level: 1 })).toBeVisible();
 
   await saveTransaction(page, { amount: "180", category: "飲食" });
   await expect(page.getByText("1 筆交易")).toBeVisible();
-  await expect(page.getByRole("link", { name: /飲食.*−NT\$ 180/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /飲食.*−180$/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "今天支出" })).toContainText("NT$ 180");
   await expect(page.getByRole("heading", { name: "今日支出分布" })).toBeVisible();
   await expect(page.getByText("100%", { exact: true })).toBeVisible();
   const todaySectionHeadings = await page.locator("main h2").allTextContents();
@@ -111,7 +129,7 @@ test("fresh-install finance workflow", async ({ page }) => {
   );
 
   await saveTransaction(page, { amount: "500", category: "薪資", title: "E2E 薪資", income: true });
-  await expect(page.getByText("+NT$ 500", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /E2E 薪資.*\+500$/ })).toBeVisible();
 
   await openEntry(page);
   await page.getByRole("textbox", { name: /金額/ }).fill("60");
@@ -122,7 +140,7 @@ test("fresh-install finance workflow", async ({ page }) => {
     "aria-pressed",
     "true",
   );
-  await page.getByLabel(/標題/).fill("E2E 拿鐵");
+  await fillTitle(page, "E2E 拿鐵");
   await page.getByRole("button", { name: "儲存支出" }).click();
   await expect(page.getByText("3 筆交易")).toBeVisible();
 
@@ -149,10 +167,9 @@ test("fresh-install finance workflow", async ({ page }) => {
   await openEntry(page);
   await page.getByRole("textbox", { name: /金額/ }).fill("40");
   await page.getByRole("button", { name: "交通", exact: true }).click();
-  await page.getByLabel(/標題/).fill("E2E 定位交易");
-  await page.getByText("其他選項").click();
-  await page.getByRole("switch", { name: /附上這筆交易的輸入位置/ }).click();
-  await expect(page.getByText("位置：已取得")).toBeVisible();
+  await fillTitle(page, "E2E 定位交易");
+  await page.getByRole("switch", { name: /^位置/ }).click();
+  await expect(page.getByRole("switch", { name: "位置：已取得" })).toBeVisible();
   await page.getByRole("button", { name: "儲存支出" }).click();
   const locatedRow = page.getByRole("link", { name: /E2E 定位交易/ });
   await expect(locatedRow.getByLabel("已附上輸入位置")).toBeVisible();
@@ -181,10 +198,9 @@ test("fresh-install finance workflow", async ({ page }) => {
   await openEntry(page);
   await page.getByRole("textbox", { name: /金額/ }).fill("25");
   await page.getByRole("button", { name: "交通", exact: true }).click();
-  await page.getByLabel(/標題/).fill("E2E 拒絕定位仍儲存");
-  await page.getByText("其他選項").click();
-  await page.getByRole("switch", { name: /附上這筆交易的輸入位置/ }).click();
-  await expect(page.getByText("位置：權限遭拒")).toBeVisible();
+  await fillTitle(page, "E2E 拒絕定位仍儲存");
+  await page.getByRole("switch", { name: /^位置/ }).click();
+  await expect(page.getByRole("switch", { name: "位置：權限遭拒" })).toBeVisible();
   await page.getByRole("button", { name: "儲存支出" }).click();
   await page.getByRole("link", { name: /E2E 拒絕定位仍儲存/ }).click();
   await expect(page.getByText("擷取失敗", { exact: true })).toBeVisible();
@@ -192,12 +208,12 @@ test("fresh-install finance workflow", async ({ page }) => {
 
   await page.getByRole("link", { name: /月份/ }).click();
   await expect(page.getByRole("heading", { name: /年.*月/ })).toBeVisible();
-  await expect(page.getByText("+NT$ 550", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("img", { name: /每日收入與支出長條圖/ })).toBeVisible();
+  await expect(page.getByText("+550", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("group", { name: /每日支出月曆/ })).toBeVisible();
   await expectAccessible(page);
 
-  await page.getByRole("link", { name: "更多", exact: true }).click();
-  await page.getByRole("link", { name: /週期/ }).click();
+  await page.getByRole("link", { name: "規劃", exact: true }).click();
+  await page.getByRole("link", { name: "週期規則" }).click();
   const today = await page.evaluate(() =>
     new Intl.DateTimeFormat("sv-SE", {
       timeZone: "Asia/Taipei",
@@ -212,9 +228,7 @@ test("fresh-install finance workflow", async ({ page }) => {
   await page.getByRole("textbox", { name: "標題（選填）", exact: true }).fill("E2E 租金");
   await page.getByLabel("開始日期").fill(today);
   await page.getByRole("button", { name: "儲存規則" }).click();
-  const rentOccurrence = page.getByText("E2E 租金", { exact: true }).first().locator("../..");
-  await rentOccurrence.getByRole("button", { name: "確認", exact: true }).click();
-  await expect(page.getByText("週期項目已確認並記入交易。")).toBeVisible();
+  await expect(page.getByText("E2E 租金", { exact: true }).first()).toBeVisible();
 
   await page.getByRole("button", { name: "新規則" }).click();
   await page.getByRole("textbox", { name: /金額/ }).fill("75");
@@ -223,18 +237,27 @@ test("fresh-install finance workflow", async ({ page }) => {
   await selectOption(page, "頻率 *", "週");
   await page.getByLabel("開始日期").fill(today);
   await page.getByRole("button", { name: "儲存規則" }).click();
-  const skippedOccurrence = page
-    .getByText("E2E 略過項目", { exact: true })
-    .first()
-    .locator("../..");
-  await skippedOccurrence.getByRole("button", { name: "更多操作" }).click();
-  await page.getByRole("menuitem", { name: "略過這一次" }).click();
+  await expect(page.getByText("E2E 略過項目", { exact: true }).first()).toBeVisible();
+  await dismissNotifications(page);
+  await page.getByRole("link", { name: /^待處理/ }).click();
+  await expect(page.getByRole("heading", { name: "待處理", level: 1 })).toBeVisible();
+  await page
+    .getByRole("group", { name: "E2E 租金" })
+    .getByRole("button", { name: "確認記帳" })
+    .click();
+  await expect(page.getByText("週期項目已確認並記入交易。")).toBeVisible();
+  await expect(page.getByRole("group", { name: "E2E 租金" })).toHaveCount(0);
+  await page
+    .getByRole("group", { name: "E2E 略過項目" })
+    .getByRole("button", { name: "略過這次" })
+    .click();
   await expect(page.getByText("已略過這次週期項目。")).toBeVisible();
+  await expect(page.getByRole("group", { name: "E2E 略過項目" })).toHaveCount(0);
   await dismissNotifications(page);
   await expectAccessible(page);
 
-  await page.getByRole("link", { name: "更多", exact: true }).click();
-  await page.getByRole("link", { name: /設定/ }).click();
+  await page.getByRole("link", { name: "規劃", exact: true }).click();
+  await page.getByRole("link", { name: "設定", exact: true }).click();
   await expectAccessible(page);
   await page.getByRole("link", { name: "分類", exact: true }).click();
   const newExpenseIcon = page.getByRole("button", {
@@ -276,10 +299,10 @@ test("fresh-install finance workflow", async ({ page }) => {
     category: "飲食",
     title: "E2E 小數幣別",
   });
-  await expect(page.getByRole("link", { name: /E2E 小數幣別.*US\$12\.34/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /E2E 小數幣別.*−12\.34$/ })).toBeVisible();
 
-  await page.getByRole("link", { name: "更多", exact: true }).click();
-  await page.getByRole("link", { name: /設定/ }).click();
+  await page.getByRole("link", { name: "規劃", exact: true }).click();
+  await page.getByRole("link", { name: "設定", exact: true }).click();
   await page.getByRole("button", { name: "帳本幣別" }).click();
   await page.getByRole("searchbox", { name: "搜尋幣別" }).fill("JPY");
   await page.getByRole("option", { name: /JPY/ }).click();
@@ -290,9 +313,9 @@ test("fresh-install finance workflow", async ({ page }) => {
   await currencyDialog.getByRole("button", { name: "確認變更幣別" }).click();
   await expect(page.getByRole("button", { name: "帳本幣別" })).toContainText("JPY");
   await page.getByRole("link", { name: /今天/ }).click();
-  await expect(page.getByRole("link", { name: /E2E 小數幣別.*¥12/ })).toBeVisible();
-  await page.getByRole("link", { name: "更多", exact: true }).click();
-  await page.getByRole("link", { name: /設定/ }).click();
+  await expect(page.getByRole("link", { name: /E2E 小數幣別.*−12$/ })).toBeVisible();
+  await page.getByRole("link", { name: "規劃", exact: true }).click();
+  await page.getByRole("link", { name: "設定", exact: true }).click();
   await dismissNotifications(page);
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "下載完整備份" }).click();
@@ -308,8 +331,8 @@ test("fresh-install finance workflow", async ({ page }) => {
     title: "E2E 備份後資料",
   });
   await expect(page.getByRole("link", { name: /E2E 備份後資料/ })).toBeVisible();
-  await page.getByRole("link", { name: "更多", exact: true }).click();
-  await page.getByRole("link", { name: /設定/ }).click();
+  await page.getByRole("link", { name: "規劃", exact: true }).click();
+  await page.getByRole("link", { name: "設定", exact: true }).click();
   await page.getByRole("link", { name: "安全" }).click();
   await page.getByLabel("目前密碼").fill(originalPassword);
   await page.getByLabel(/^新密碼/).fill(replacementPassword);
@@ -326,8 +349,8 @@ test("fresh-install finance workflow", async ({ page }) => {
   await page.getByRole("button", { name: "登入" }).click();
   await expect(page.getByRole("link", { name: /今天/ })).toBeVisible();
 
-  await page.getByRole("link", { name: "更多", exact: true }).click();
-  await page.getByRole("link", { name: /設定/ }).click();
+  await page.getByRole("link", { name: "規劃", exact: true }).click();
+  await page.getByRole("link", { name: "設定", exact: true }).click();
   await page.getByLabel("選擇備份檔").setInputFiles({
     name: backupDownload.suggestedFilename(),
     mimeType: "application/vnd.sqlite3",
@@ -385,8 +408,8 @@ test("fresh-install finance workflow", async ({ page }) => {
     document.documentElement.style.fontSize = "";
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("link", { name: "更多", exact: true }).click();
-  await page.getByRole("link", { name: /設定/ }).click();
+  await page.getByRole("link", { name: "規劃", exact: true }).click();
+  await page.getByRole("link", { name: "設定", exact: true }).click();
   await page.getByRole("button", { name: "English" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
@@ -395,7 +418,7 @@ test("fresh-install finance workflow", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem("simfiment.locale"))).toBe("en");
   await page.getByRole("link", { name: "Today", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Transactions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Today", level: 1 })).toBeVisible();
   await page.keyboard.press("n");
   await expect(page.getByRole("heading", { name: "Record transaction" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save expense" })).toBeVisible();
@@ -419,8 +442,8 @@ test("fresh-install finance workflow", async ({ page }) => {
     "aria-pressed",
     "true",
   );
-  await page.getByLabel(/標題/).fill("E2E 預算支出");
-  await page.getByText("其他選項", { exact: true }).click();
+  await fillTitle(page, "E2E 預算支出");
+  await page.getByRole("button", { name: /^時間：/ }).click();
   const featureDate = await page.evaluate(() =>
     new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" }).format(new Date()),
   );
@@ -435,6 +458,8 @@ test("fresh-install finance workflow", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: /金額/ })).toHaveValue("");
   await expect(page).toHaveURL(/\/entry$/);
   await dismissNotifications(page);
+  await page.getByRole("link", { name: "規劃", exact: true }).click();
+  await page.getByRole("link", { name: "預算", exact: true }).click();
   await page.getByRole("button", { name: "設定預算", exact: true }).click();
   await page.getByRole("button", { name: "新增分類預算" }).click();
   await selectOption(page, "分類", "E2E 預算餐飲");
@@ -446,11 +471,12 @@ test("fresh-install finance workflow", async ({ page }) => {
   await expect(firstDay).toContainText("−¥100");
   await expectAccessible(page);
   await page.screenshot({ path: "test-results/budgets.png", fullPage: true });
+  await page.getByRole("link", { name: "記帳", exact: true }).click();
   await page.getByRole("button", { name: "收入", exact: true }).click();
   await page.getByRole("textbox", { name: /金額/ }).fill("270");
   await page.getByRole("button", { name: "薪資", exact: true }).click();
-  await page.getByLabel(/標題/).fill("E2E 待收午餐");
-  await page.getByRole("switch", { name: "追蹤借還款" }).click();
+  await fillTitle(page, "E2E 待收午餐");
+  await page.getByRole("switch", { name: "借還款" }).click();
   await page.getByLabel("對象", { exact: false }).fill("Alex");
   await page.getByRole("button", { name: "儲存收入" }).click();
   await expect(page.getByRole("textbox", { name: /金額/ })).toHaveValue("");
@@ -458,7 +484,9 @@ test("fresh-install finance workflow", async ({ page }) => {
   const beforeCompletion = await (
     await page.request.get(`/api/v1/dashboards/day?date=${featureDate}`)
   ).json();
-  await page.getByRole("link", { name: "更多", exact: true }).click();
+  await page.getByRole("link", { name: /^待處理/ }).click();
+  await expect(page.getByRole("link", { name: /Alex 欠我/ })).toBeVisible();
+  await page.getByRole("link", { name: "規劃", exact: true }).click();
   await page.getByRole("link", { name: "借還款", exact: true }).click();
   await expect(page.getByRole("link", { name: /Alex.*E2E 待收午餐/ })).toBeVisible();
   await page.getByRole("button", { name: "完成", exact: true }).click();
@@ -474,7 +502,13 @@ test("fresh-install finance workflow", async ({ page }) => {
   await expectAccessible(page);
   await page.goto("/entry");
   await page.getByRole("button", { name: "E2E 預算餐飲", exact: true }).click();
-  await expect(page.getByText("今日可用", { exact: false })).toBeVisible();
+  await expect(page.getByText(/E2E 預算餐飲今天剩/)).toBeVisible();
+  await page.getByRole("button", { name: "1", exact: true }).click();
+  await page.getByRole("button", { name: "加" }).click();
+  await page.getByRole("button", { name: "2", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: /金額/ })).toHaveValue("1 + 2");
+  await expect(page.locator("output")).toContainText("3");
+  await expect(page.getByText(/記下後剩/)).toBeVisible();
   const saveBounds = await page.getByRole("button", { name: "儲存支出" }).boundingBox();
   const navigationBounds = await page.getByRole("navigation", { name: "主要導覽" }).boundingBox();
   expect(saveBounds).not.toBeNull();

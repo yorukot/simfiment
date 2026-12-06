@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import type { Meta, Session } from "../api/types";
 import { EntryPage } from "../features/transactions/EntryPage";
 import { BudgetsPage } from "../features/budgets/BudgetsPage";
@@ -10,9 +10,15 @@ import { RecurringPage } from "../features/recurring/RecurringPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { TransactionDetails } from "../features/transactions/TransactionDetails";
 import { TransactionEntry } from "../features/transactions/TransactionEntry";
+import { InboxPage } from "../features/inbox/InboxPage";
+import { PlanPage } from "../features/inbox/PlanPage";
+import { CommandMenu } from "../features/command/CommandMenu";
+import { useInboxCount } from "../features/inbox/useInbox";
 import { errorMessage } from "../api/client";
-import { Button, Icon, type IconName } from "../components/ui";
+import { BrandMark } from "../components/Brand";
+import { Button, Icon, StrokeIcon, type StrokeIconName } from "../components/ui";
 import { useI18n } from "../i18n";
+import { ShellContext } from "./shellContext";
 import styles from "../styles/ui.module.css";
 
 type BootstrapState = {
@@ -21,6 +27,16 @@ type BootstrapState = {
   error?: unknown;
   onRetry: () => Promise<void>;
 };
+
+type NavItem = {
+  to: string;
+  label: string;
+  icon: StrokeIconName;
+  count?: number;
+  match?: (path: string) => boolean;
+};
+
+const planPaths = ["/plan", "/budgets", "/recurring", "/settlements", "/settings"];
 
 export function AppShell({
   session,
@@ -33,62 +49,97 @@ export function AppShell({
 }) {
   const { messages } = useI18n();
   const location = useLocation();
+  const navigate = useNavigate();
+  const readOnly = Boolean(bootstrap?.readOnly);
   const [entryOpen, setEntryOpen] = useState(false);
-  const navigation = [
-    {
-      to: "/entry",
-      label: messages.entry.record,
-      compactLabel: messages.entry.record,
-      icon: "add",
-    },
-    { to: "/today", label: messages.nav.today, compactLabel: messages.nav.today, icon: "today" },
-    { to: "/month", label: messages.nav.month, compactLabel: messages.nav.month, icon: "calendar" },
-    {
-      to: "/budgets",
-      label: messages.budget.title,
-      compactLabel: messages.budget.title,
-      icon: "savings",
-    },
-    {
-      to: "/settlements",
-      label: messages.settlement.title,
-      compactLabel: messages.settlement.title,
-      icon: "payments",
-    },
-    {
-      to: "/recurring",
-      label: messages.nav.recurring,
-      compactLabel: messages.nav.recurringCompact,
-      icon: "repeat",
-    },
-    {
-      to: "/settings",
-      label: messages.nav.settings,
-      compactLabel: messages.nav.settings,
-      icon: "settings",
-    },
-  ] satisfies Array<{ to: string; label: string; compactLabel: string; icon: IconName }>;
+  const [commandOpen, setCommandOpen] = useState(false);
+  const inboxCount = useInboxCount(!readOnly);
+  const pendingGo = useRef(0);
+  const path = location.pathname;
+  const mainRef = useRef<HTMLElement>(null);
+  // On desktop the panel scrolls rather than the window; start each page at its top.
   useEffect(() => {
-    if (bootstrap?.readOnly || location.pathname === "/entry") return;
+    mainRef.current?.scrollTo?.({ top: 0 });
+  }, [path]);
+  const shell = useMemo(
+    () => ({
+      openEntry: () => setEntryOpen(true),
+      openCommand: () => setCommandOpen(true),
+      readOnly,
+    }),
+    [readOnly],
+  );
+
+  const tabs: NavItem[] = [
+    { to: "/entry", label: messages.entry.record, icon: "entry" },
+    {
+      to: "/today",
+      label: messages.nav.today,
+      icon: "today",
+      match: (value) => value === "/today" || value.startsWith("/day/"),
+    },
+    { to: "/month", label: messages.nav.month, icon: "month" },
+    { to: "/inbox", label: messages.nav.inbox, icon: "inbox", count: inboxCount },
+    {
+      to: "/plan",
+      label: messages.nav.plan,
+      icon: "plan",
+      match: (value) => planPaths.some((prefix) => value.startsWith(prefix)),
+    },
+  ];
+  const primary: NavItem[] = [
+    { to: "/inbox", label: messages.nav.inbox, icon: "inbox", count: inboxCount },
+    tabs[1]!,
+    { to: "/month", label: messages.nav.thisMonth, icon: "month" },
+  ];
+  const planning: NavItem[] = [
+    { to: "/budgets", label: messages.budget.title, icon: "budget" },
+    { to: "/recurring", label: messages.nav.recurringRules, icon: "repeat" },
+    { to: "/settlements", label: messages.settlement.title, icon: "settle" },
+    {
+      to: "/settings/categories",
+      label: messages.settings.categories,
+      icon: "grid",
+      match: (value) => value === "/settings/categories",
+    },
+  ];
+
+  useEffect(() => {
     function keydown(event: KeyboardEvent) {
+      const key = event.key.toLowerCase();
+      if ((event.metaKey || event.ctrlKey) && key === "k") {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+        return;
+      }
+      if (readOnly || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
-      const editing = target?.matches("input, textarea, select, [contenteditable='true']");
-      if (
-        !editing &&
-        event.key.toLowerCase() === "n" &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !event.altKey
-      ) {
+      if (target?.closest("input, textarea, select, [contenteditable='true'], [role='dialog']"))
+        return;
+      if (Date.now() - pendingGo.current < 1200) {
+        pendingGo.current = 0;
+        const destination = { t: "/today", m: "/month", i: "/inbox", p: "/plan" }[key];
+        if (destination) {
+          event.preventDefault();
+          navigate(destination);
+        }
+        return;
+      }
+      if (key === "g") {
+        pendingGo.current = Date.now();
+        return;
+      }
+      if (key === "n" && location.pathname !== "/entry") {
         event.preventDefault();
         setEntryOpen(true);
       }
     }
     document.addEventListener("keydown", keydown);
     return () => document.removeEventListener("keydown", keydown);
-  }, [bootstrap?.readOnly, location.pathname]);
+  }, [readOnly, location.pathname, navigate]);
+
   return (
-    <>
+    <ShellContext.Provider value={shell}>
       {bootstrap?.readOnly && !bootstrap.error && !bootstrap.showPending ? (
         <span className={styles.srOnly} role="status">
           {messages.states.checkingLatest}
@@ -114,90 +165,71 @@ export function AppShell({
       ) : null}
       <div
         className={styles.appFrame}
-        inert={bootstrap?.readOnly || undefined}
-        aria-busy={bootstrap?.readOnly || undefined}
+        inert={readOnly || undefined}
+        aria-busy={readOnly || undefined}
       >
         <aside className={styles.sidebar}>
           <div className={styles.brand}>
-            <img
-              className={styles.brandMark}
-              src="/icons/pwa-192x192.png"
-              alt=""
-              width="42"
-              height="42"
-              aria-hidden="true"
-            />
-            <span className={styles.brandName}>SIMFIMENT</span>
+            <BrandMark />
+            <span className={styles.brandName}>simfiment</span>
+            <button
+              type="button"
+              className={styles.sidebarSearch}
+              aria-label={messages.nav.searchCommand}
+              onClick={() => setCommandOpen(true)}
+            >
+              <StrokeIcon name="search" size={17} strokeWidth={1.9} />
+            </button>
           </div>
           <nav className={styles.sidebarNav} aria-label={messages.nav.primary}>
-            {navigation.map((item) => (
-              <NavLink
+            {primary.map((item) => (
+              <SidebarLink
                 key={item.to}
-                className={({ isActive }) =>
-                  `${styles.navLink} ${isActive ? styles.navLinkActive : ""}`
-                }
-                to={item.to}
-              >
-                <span className={styles.navGlyph}>
-                  <Icon name={item.icon} />
-                </span>
-                <span className={styles.navLabel}>{item.label}</span>
-              </NavLink>
+                item={item}
+                path={path}
+                countLabel={messages.nav.inboxCount}
+              />
+            ))}
+            <span className={styles.sidebarGroup}>{messages.nav.plan}</span>
+            {planning.map((item) => (
+              <SidebarLink
+                key={item.to}
+                item={item}
+                path={path}
+                countLabel={messages.nav.inboxCount}
+              />
             ))}
           </nav>
-          <Button
-            className={styles.sidebarAdd}
-            type="button"
-            onClick={() => setEntryOpen(true)}
-            aria-label={messages.nav.recordTransaction}
-          >
-            <Icon name="add" />
-            <span className={styles.sidebarAddLabel}>{messages.nav.recordTransaction}</span>
-          </Button>
+          <SidebarLink
+            item={{
+              to: "/settings",
+              label: messages.nav.settings,
+              icon: "plan",
+              match: (value) => value.startsWith("/settings") && value !== "/settings/categories",
+            }}
+            path={path}
+            countLabel={messages.nav.inboxCount}
+            className={styles.sidebarSettings}
+          />
         </aside>
-        <main className={styles.main}>
+        <main className={styles.main} ref={mainRef}>
           <div className={styles.content}>
             <Routes>
               <Route path="/" element={<Navigate to="/entry" replace />} />
               <Route
                 path="/entry"
-                element={<EntryPage settings={session.settings} readOnly={bootstrap?.readOnly} />}
+                element={<EntryPage settings={session.settings} readOnly={readOnly} />}
               />
+              <Route path="/inbox" element={<InboxPage settings={session.settings} />} />
+              <Route path="/plan" element={<PlanPage />} />
+              <Route path="/more" element={<Navigate to="/plan" replace />} />
               <Route path="/budgets" element={<BudgetsPage settings={session.settings} />} />
               <Route
                 path="/settlements"
                 element={<SettlementsPage settings={session.settings} />}
               />
-              <Route
-                path="/more"
-                element={
-                  <>
-                    <header className={styles.pageHeader}>
-                      <h1>{messages.entry.more}</h1>
-                    </header>
-                    <nav className={styles.form} aria-label={messages.entry.more}>
-                      {navigation.slice(4).map((item) => (
-                        <Link key={item.to} className={styles.navLink} to={item.to}>
-                          <Icon name={item.icon} />
-                          {item.label}
-                        </Link>
-                      ))}
-                    </nav>
-                  </>
-                }
-              />
-              <Route
-                path="/today"
-                element={
-                  <TodayPage session={session} meta={meta} onAdd={() => setEntryOpen(true)} />
-                }
-              />
-              <Route
-                path="/day/:date"
-                element={
-                  <TodayPage session={session} meta={meta} onAdd={() => setEntryOpen(true)} />
-                }
-              />
+              <Route path="/today" element={<TodayPage session={session} meta={meta} />} />
+              <Route path="/day/:date" element={<TodayPage session={session} meta={meta} />} />
               <Route path="/month" element={<MonthPage settings={session.settings} />} />
               <Route path="/month/:month" element={<MonthPage settings={session.settings} />} />
               <Route path="/recurring" element={<RecurringPage settings={session.settings} />} />
@@ -226,45 +258,83 @@ export function AppShell({
           </div>
         </main>
         <nav className={styles.bottomNav} aria-label={messages.nav.primary}>
-          {navigation.slice(0, 4).map((item) => (
-            <MobileLink key={item.to} {...item} />
+          {tabs.map((item) => (
+            <TabLink key={item.to} item={item} path={path} countLabel={messages.nav.inboxCount} />
           ))}
-          <MobileLink
-            to="/more"
-            label={messages.entry.more}
-            compactLabel={messages.entry.more}
-            icon="more"
-          />
         </nav>
         <TransactionEntry
           open={entryOpen}
           settings={session.settings}
           onClose={() => setEntryOpen(false)}
         />
+        <CommandMenu
+          open={commandOpen && !readOnly}
+          onOpenChange={setCommandOpen}
+          settings={session.settings}
+          onRecordForm={() => {
+            setCommandOpen(false);
+            setEntryOpen(true);
+          }}
+        />
       </div>
-    </>
+    </ShellContext.Provider>
   );
 }
 
-function MobileLink({
-  to,
-  compactLabel,
-  icon,
+function isActive(item: NavItem, path: string) {
+  return item.match ? item.match(path) : path === item.to || path.startsWith(`${item.to}/`);
+}
+
+function SidebarLink({
+  item,
+  path,
+  countLabel,
+  className = "",
 }: {
-  to: string;
-  label: string;
-  compactLabel: string;
-  icon: IconName;
+  item: NavItem;
+  path: string;
+  countLabel: (label: string, count: number) => string;
+  className?: string;
 }) {
+  const active = isActive(item, path);
   return (
-    <NavLink
-      className={({ isActive }) => `${styles.bottomLink} ${isActive ? styles.navLinkActive : ""}`}
-      to={to}
+    <Link
+      to={item.to}
+      className={`${styles.navLink} ${active ? styles.navLinkActive : ""} ${className}`}
+      aria-current={active ? "page" : undefined}
+      aria-label={item.count ? countLabel(item.label, item.count) : undefined}
     >
-      <span className={styles.bottomIcon}>
-        <Icon name={icon} />
-      </span>
-      <span>{compactLabel}</span>
-    </NavLink>
+      <StrokeIcon name={item.icon} size={17} />
+      <span className={styles.navLabel}>{item.label}</span>
+      {item.count ? (
+        <span className={styles.navCount} aria-hidden="true">
+          {item.count}
+        </span>
+      ) : null}
+    </Link>
+  );
+}
+
+function TabLink({
+  item,
+  path,
+  countLabel,
+}: {
+  item: NavItem;
+  path: string;
+  countLabel: (label: string, count: number) => string;
+}) {
+  const active = isActive(item, path);
+  return (
+    <Link
+      to={item.to}
+      className={`${styles.bottomLink} ${active ? styles.navLinkActive : ""}`}
+      aria-current={active ? "page" : undefined}
+      aria-label={item.count && !active ? countLabel(item.label, item.count) : undefined}
+    >
+      <StrokeIcon name={item.icon} size={24} />
+      <span>{item.label}</span>
+      {item.count && !active ? <span className={styles.tabDot} aria-hidden="true" /> : null}
+    </Link>
   );
 }
