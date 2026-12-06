@@ -683,11 +683,14 @@ export function ChoiceChipGroup<T extends string>({
   value,
   onValueChange,
   options,
+  children,
 }: {
   label: string;
   value?: T;
   onValueChange: (value: T) => void;
   options: Array<{ value: T; label: string; icon?: ReactNode }>;
+  /** Extra controls that wrap with the chips, such as an "add" chip. */
+  children?: ReactNode;
 }) {
   return (
     <ToggleGroup
@@ -704,6 +707,7 @@ export function ChoiceChipGroup<T extends string>({
           {option.label}
         </Toggle>
       ))}
+      {children}
     </ToggleGroup>
   );
 }

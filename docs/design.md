@@ -144,8 +144,11 @@ button repeats the amount, such as "儲存支出 −NT$ 180".
   operators. `web/src/lib/expression.ts` evaluates it: added and subtracted terms are
   money, the right side of × and ÷ is a plain factor, and the result is rounded half away
   from zero.
-- On phones the keypad and save button stay fixed at the bottom. Categories scroll
-  sideways in one row, and the fields above the keypad scroll if they don't fit.
+- On phones the keypad and save button stay fixed at the bottom, and the fields above
+  the keypad scroll if they don't fit. Categories wrap into two or three rows when the
+  screen has room and scroll sideways for the rest (`useChipRows`). On short screens they
+  stay in one sideways row. The row count is measured once per screen size, so opening a
+  field never reshuffles the chips.
 - Options open in place: 標題 reveals the title field, the time opens a date and time
   field, location is a switch that shows its status, and 借還款 reveals the counterparty
   and due date.

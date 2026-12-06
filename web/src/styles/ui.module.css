@@ -2017,7 +2017,10 @@ a.heatCell:active {
   .desktopOnly {
     display: none;
   }
-  /* Categories swipe sideways in one row, so the options and keypad stay on screen. */
+  /*
+   * Categories scroll sideways so the options and keypad stay on screen. When the form
+   * has room, useChipRows sets --chip-rows-width so they wrap into two or three rows.
+   */
   .categoryChips {
     flex-wrap: nowrap;
     margin: 0 -20px;
@@ -2040,7 +2043,7 @@ a.heatCell:active {
     flex: none;
   }
   .categoryChips > :first-child {
-    flex-wrap: nowrap;
+    width: var(--chip-rows-width, max-content);
   }
   .twoUp > .section + .section {
     margin-top: 36px;

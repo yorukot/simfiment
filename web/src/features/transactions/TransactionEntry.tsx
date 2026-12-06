@@ -32,6 +32,7 @@ import { CurrencyPill, RateField, RateLine } from "../exchangeRates/ForeignAmoun
 import { useForeignAmount } from "../exchangeRates/useForeignAmount";
 import { SettlementFields } from "../settlements/SettlementFields";
 import { AmountKeypad } from "./AmountKeypad";
+import { useChipRows } from "./useChipRows";
 import { useEntryLocation } from "./useEntryLocation";
 
 type Props = {
@@ -61,6 +62,7 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
   const titleRef = useRef<HTMLInputElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
   const savedRef = useRef<HTMLDivElement>(null);
+  const fieldsRef = useRef<HTMLDivElement>(null);
   const submittingRef = useRef(false);
   const submittedAtRef = useRef<string | undefined>(undefined);
   // The live rate sent with the first attempt, so a retry sends the same body.
@@ -317,6 +319,11 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
       ? effectiveDateTime.slice(11, 16)
       : `${Number(effectiveDateTime.slice(5, 7))}/${Number(effectiveDateTime.slice(8, 10))} ${effectiveDateTime.slice(11, 16)}`;
   const selectedCategory = categoriesQuery.data?.find((category) => category.id === categoryId);
+  useChipRows(
+    chipsRef,
+    fieldsRef,
+    `${open}:${showKeypad}:${(categoriesQuery.data ?? []).map((category) => category.name).join("|")}`,
+  );
   const showSaved = saved && !amount && !amountError;
   const saveLabel =
     kind === "expense"
@@ -328,7 +335,7 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
       onSubmit={submit}
       noValidate
     >
-      <div className={styles.entryFields}>
+      <div className={styles.entryFields} ref={fieldsRef}>
         <div className={styles.entryKind}>
           <SegmentedControl
             label={messages.common.transactionType}
@@ -453,15 +460,16 @@ export function TransactionEntry({ open, settings, onClose, inline = false }: Pr
                 label: category.name,
                 icon: <CategoryIcon iconKey={category.iconKey} width={18} height={18} />,
               }))}
-            />
-            <button
-              type="button"
-              className={styles.ghostChip}
-              aria-expanded={addingCategory}
-              onClick={() => setAddingCategory((value) => !value)}
             >
-              {messages.transactionEntry.newCategory}
-            </button>
+              <button
+                type="button"
+                className={styles.ghostChip}
+                aria-expanded={addingCategory}
+                onClick={() => setAddingCategory((value) => !value)}
+              >
+                {messages.transactionEntry.newCategory}
+              </button>
+            </ChoiceChipGroup>
           </div>
           {fields.categoryId ? (
             <span className={styles.fieldError}>{fields.categoryId}</span>
